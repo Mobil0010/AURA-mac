@@ -860,10 +860,21 @@ struct AudioOutputView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle("비트퍼펙트 · 음향 효과 우회", isOn: $library.config.bitPerfect)
+                    Toggle("비트퍼펙트 · Direct CoreAudio HAL 직접 출력", isOn: Binding(
+                        get: { library.config.bitPerfect },
+                        set: { enabled in
+                            library.config.bitPerfect = enabled
+                            if enabled && player.volume < 1.0 {
+                                player.volume = 1.0
+                            }
+                        }
+                    ))
                     if library.config.bitPerfect {
-                        Text("AURA 음량을 100%로 설정하면 원본 음량을 유지합니다. 그보다 낮추면 디지털 감쇠가 적용되어 비트퍼펙트 출력이 해제됩니다.")
-                            .auraFont(.caption).foregroundStyle(.secondary)
+                        BitPerfectStatusBanner(
+                            player: player,
+                            volumeState: player.volumeState,
+                            exclusiveHogEnabled: library.config.exclusiveHogMode
+                        )
                     }
                     Toggle("CoreAudio 독점(Hog) 모드 · USB DAC 직접 점유 시도", isOn: $library.config.exclusiveHogMode)
                     Toggle("DAC 샘플레이트 자동 맞춤 · 곡/SoX 샘플레이트에 맞춰 장치 전환", isOn: $library.config.autoMatchSampleRate)
@@ -874,7 +885,7 @@ struct AudioOutputView: View {
                         Text("500 ms (고안정)").tag(500)
                     }
                     .frame(maxWidth: 260)
-                    Text("독점(Hog) 모드와 샘플레이트 자동 전환은 연결된 DAC/오디오 인터페이스가 지원하는 범위에서만 적용됩니다.")
+                    Text("비트퍼펙트 모드에서는 AVAudioEngine과 내부 믹서를 우회해 CoreAudio HAL로 직접 출력하며, DAC의 물리 스트림 포맷과 샘플레이트를 원본에 맞춥니다. 독점(Hog) 모드를 함께 켜면 다른 앱의 시스템 믹싱까지 완전히 차단합니다.")
                         .auraFont(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -961,6 +972,79 @@ struct AudioOutputView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+    }
+}
+
+private struct BitPerfectStatusBanner: View {
+    @ObservedObject var player: AudioPlayer
+    @ObservedObject var volumeState: PlaybackVolume
+    let exclusiveHogEnabled: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let sig = player.signalInfo
+        let volPct = Int((volumeState.value * 100).rounded())
+        let isAttenuated = volPct < 100 || (sig?.attenuated == true)
+        let statusTitle: String = {
+            if isAttenuated {
+                return "디지털 감쇠로 비트퍼펙트 해제 (음량 \(volPct)%)"
+            }
+            guard let sig else {
+                return "재생 대기 중 · 곡을 재생하면 Direct CoreAudio HAL로 전환됩니다"
+            }
+            if sig.bitPerfect {
+                return sig.directHal
+                    ? "비트퍼펙트 활성 · Direct CoreAudio HAL 출력 중"
+                    : "비트퍼펙트 활성 · 원본 샘플레이트 일치"
+            }
+            return "비트퍼펙트 미일치 · 장치 지원 샘플레이트를 확인해 주세요"
+        }()
+        let statusColor: Color = {
+            if isAttenuated { return AuraPalette.warning(scheme) }
+            guard let sig else { return AuraPalette.accent(scheme) }
+            return sig.bitPerfect ? AuraPalette.mint(scheme) : AuraPalette.danger(scheme)
+        }()
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 8, height: 8)
+                Text(statusTitle)
+                    .auraFont(.callout, weight: .semibold)
+                    .foregroundColor(statusColor)
+                Spacer()
+                if isAttenuated {
+                    Button("음량 100%로 복원") {
+                        player.volume = 1.0
+                    }
+                    .auraGlassProminentButton()
+                }
+            }
+            if let sig {
+                HStack(spacing: 12) {
+                    Text("경로: \(sig.directHal ? "Direct HAL (믹서 우회)" : "AVAudioEngine")")
+                    if !sig.physicalFormatSummary.isEmpty {
+                        Text("하드웨어: \(sig.physicalFormatSummary)")
+                    }
+                    Text("독점(Hog): \(sig.exclusiveHog ? "점유 중" : (exclusiveHogEnabled ? "장치 미지원" : "꺼짐"))")
+                    Text("음량: \(volPct)%")
+                }
+                .auraFont(.caption, monospacedDigit: true)
+                .foregroundColor(.secondary)
+            } else {
+                Text("비트퍼펙트를 켜면 AURA 음량이 자동으로 100% 무감쇠로 맞춰집니다.")
+                    .auraFont(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(12)
+        .background(statusColor.opacity(scheme == .dark ? 0.12 : 0.10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(statusColor.opacity(0.30), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

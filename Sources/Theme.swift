@@ -652,9 +652,19 @@ struct SignalPathSheet: View {
                             if c.bitPerfect {
                                 stepCard(
                                     stage: "2 · 음향 처리",
-                                    summary: sig.attenuated ? "디지털 감쇠 · 비트퍼펙트 해제" : sig.bitPerfect ? "DSP 우회 · 샘플레이트 일치" : "DSP 우회 · 원본 형식 미확인 또는 변환됨",
-                                    detail: sig.attenuated ? "음향 효과는 우회하고 AURA 음량만 적용합니다. 원본 음량으로 돌아가려면 100%로 설정해 주세요." : "음향 효과와 디지털 음량 조절을 우회합니다. 실제 출력 비트 일치는 별도 검증이 필요합니다.",
-                                    color: AuraPalette.mint(scheme)
+                                    summary: sig.attenuated
+                                        ? "디지털 감쇠 · 비트퍼펙트 해제"
+                                        : (sig.bitPerfect
+                                            ? "비트퍼펙트 활성 · DSP 및 믹서 완전 우회"
+                                            : "DSP 우회 · 샘플레이트 또는 형식 불일치"),
+                                    detail: sig.attenuated
+                                        ? "음향 효과는 우회하고 AURA 음량만 적용 중입니다. 비트퍼펙트 출력을 유지하려면 음량을 100%로 설정해 주세요."
+                                        : (sig.bitPerfect
+                                            ? "EQ·리샘플링·디지털 볼륨 감쇠 없이 원본 PCM 샘플을 그대로 출력합니다."
+                                            : "현재 출력 장치가 원본 샘플레이트(\(SignalInfo.formatRate(sig.inputRate)))를 지원하지 않거나 DSD 변환 중입니다."),
+                                    color: sig.attenuated
+                                        ? AuraPalette.warning(scheme)
+                                        : (sig.bitPerfect ? AuraPalette.mint(scheme) : AuraPalette.danger(scheme))
                                 )
                             } else {
                                 let appliedPreamp = EqHeadroom.appliedPreamp(config: c, sampleRate: Double(sig.outputRate))
@@ -688,8 +698,22 @@ struct SignalPathSheet: View {
                             arrow
                             stepCard(
                                 stage: c.bitPerfect ? "3 · CoreAudio 출력" : "5 · CoreAudio 출력",
-                                summary: sig.outputSummary,
-                                detail: "출력 장치: \(sig.deviceName)\(sig.exclusiveHog ? " · 독점(Hog) 모드" : "")",
+                                summary: sig.directHal
+                                    ? "\(sig.outputSummary) · Direct CoreAudio HAL"
+                                    : sig.outputSummary,
+                                detail: {
+                                    var parts = ["출력 장치: \(sig.deviceName)"]
+                                    if !sig.physicalFormatSummary.isEmpty {
+                                        parts.append("하드웨어 물리 포맷: \(sig.physicalFormatSummary)")
+                                    }
+                                    if sig.directHal {
+                                        parts.append("AVAudioEngine · 믹서 우회")
+                                    }
+                                    if sig.exclusiveHog {
+                                        parts.append("독점(Hog) 점유 중")
+                                    }
+                                    return parts.joined(separator: " · ")
+                                }(),
                                 color: AuraPalette.mint(scheme)
                             )
                         }
@@ -697,7 +721,9 @@ struct SignalPathSheet: View {
                     }
                     .auraSoftScrollEdges()
 
-                    Text("앱이 CoreAudio로 출력한 PCM 경로입니다. 시스템 믹서나 DAC 내부의 최종 처리 형식은 다를 수 있습니다.")
+                    Text(sig.directHal
+                        ? "Direct CoreAudio HAL IOProc을 통해 AVAudioEngine 및 내부 믹서를 거치지 않고 DAC로 직접 출력 중입니다."
+                        : "앱이 CoreAudio로 출력한 PCM 경로입니다. 시스템 믹서나 DAC 내부의 최종 처리 형식은 다를 수 있습니다.")
                         .auraFont(.caption)
                         .foregroundColor(.secondary)
                 } else {

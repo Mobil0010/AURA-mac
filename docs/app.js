@@ -2,9 +2,9 @@
   "use strict";
 
   const REPO = "Mobil0010/AURA-mac";
-  const FALLBACK_VERSION = "0.1.0";
-  const FALLBACK_DMG = "AURA-macOS-0.1.0.dmg";
-  const FALLBACK_SHA256 = "52fed9537314709a90125cbe69210c5f5565b0611b697c26e60f64116c248ddd";
+  const FALLBACK_VERSION = "0.1.1";
+  const FALLBACK_DMG = "AURA-macOS-0.1.1.dmg";
+  const FALLBACK_SHA256 = "e656e38dda887a07af30695c50c3d0b6be7f16243cc152feb5676ddc04afce6b";
 
   const EQ_PRESETS = {
     harman: [

@@ -59,7 +59,7 @@
         <div class="hero-copy">
           <div class="pill-badge">
             <span class="pulse-dot"></span>
-            <span id="heroVersionBadge">v0.1.0 · Apple Silicon &amp; Intel Universal</span>
+            <span id="heroVersionBadge">v0.1.1 · Apple Silicon &amp; Intel Universal</span>
           </div>
 
           <h1 class="hero-title">
@@ -460,7 +460,7 @@
               <img src="assets/icon-512.png" alt="AURA 아이콘" width="60" height="60" class="download-icon">
               <div>
                 <span class="eyebrow">DOWNLOAD</span>
-                <h2>AURA for macOS <span id="dlVersionText">v0.1.0</span></h2>
+                <h2>AURA for macOS <span id="dlVersionText">v0.1.1</span></h2>
                 <p id="dlReleaseMeta" class="dl-meta">Apple Silicon (M1–M4) &amp; Intel (x86_64) 유니버설 바이너리</p>
               </div>
             </div>
@@ -468,7 +468,7 @@
             <div class="download-actions">
               <a id="primaryDownloadBtn" class="btn btn-primary btn-lg" href="https://github.com/Mobil0010/AURA-mac/releases/latest">
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span id="primaryDownloadLabel">AURA-macOS-0.1.0.dmg 다운로드</span>
+                <span id="primaryDownloadLabel">AURA-macOS-0.1.1.dmg 다운로드</span>
               </a>
               <a id="releasesPageLink" class="btn btn-glass btn-lg" href="https://github.com/Mobil0010/AURA-mac/releases" target="_blank" rel="noopener noreferrer">
                 모든 릴리스 보기
@@ -477,7 +477,7 @@
 
             <div class="checksum-box">
               <span class="checksum-label">SHA-256</span>
-              <code id="sha256Value" class="checksum-code">52fed9537314709a90125cbe69210c5f5565b0611b697c26e60f64116c248ddd</code>
+              <code id="sha256Value" class="checksum-code">e656e38dda887a07af30695c50c3d0b6be7f16243cc152feb5676ddc04afce6b</code>
               <button id="copyShaBtn" class="copy-btn" type="button">복사</button>
             </div>
           </div>
@@ -550,18 +550,18 @@
         <div class="changelog-card glass-card">
           <div class="changelog-head">
             <div>
-              <h3 id="changelogTitle">AURA for macOS v0.1.0</h3>
+              <h3 id="changelogTitle">AURA for macOS v0.1.1</h3>
               <span id="changelogDate" class="changelog-date">최신 릴리스</span>
             </div>
             <a id="changelogGithubLink" class="btn btn-glass btn-sm" href="https://github.com/Mobil0010/AURA-mac/releases" target="_blank" rel="noopener noreferrer">GitHub에서 보기</a>
           </div>
           <div id="changelogBody" class="changelog-body">
             <ul>
-              <li>64-bit DSP 엔진(20밴드 파라메트릭 · 7밴드 그래픽 EQ, AutoEQ, EqualizerAPO, 소프트 리미터, 디더링) 및 네이티브 <code>libsoxr</code> VHQ 리샘플링</li>
-              <li>EQ 꺼짐 시 수동·자동 프리앰프 자동 우회(0.0 dB) 및 실시간 클리핑·피크 미터</li>
-              <li>Apple Music · Spotify 외부 앱 오디오 실시간 DSP 패스스루, 통합 제어 및 출력 샘플레이트 직접 선택</li>
-              <li>폴더 내 <code>.lrc</code> 자동 인식(UTF-8/UTF-16/EUC-KR/Shift-JIS 다중 인코딩) 및 60fps 노래방 스타일 실시간 가사</li>
-              <li>Apple Liquid Glass + AURA 민트-그린 테마(다크/라이트 완벽 대응), 전역 글자 크기 5단계, 마우스 뒤로/앞으로 계층 탐색, 메모리·스크롤 최적화</li>
+              <li><strong>Direct CoreAudio HAL 비트퍼펙트 출력</strong>: 비트퍼펙트 모드에서 <code>AVAudioEngine</code>과 내부 믹서를 완전히 우회해 DAC로 직접 PCM 출력</li>
+              <li><strong>하드웨어 물리 포맷 자동 일치</strong>: DAC의 <code>kAudioStreamPropertyPhysicalFormat</code>을 원본 샘플레이트·비트심도에 맞는 네이티브 Integer PCM으로 자동 전환</li>
+              <li><strong>음량 100% 무감쇠 자동 복원</strong>: 비트퍼펙트 활성화 또는 앱 재실행 시 음량을 자동으로 100%에 맞추고, 감쇠 시 경고 배너와 원클릭 복원 버튼 제공</li>
+              <li><strong>Hog 모드·DAC 클럭 안정화 시퀀스 개선</strong>: 엔진 해제 → 독점 점유 → 물리 포맷/샘플레이트 전환 → 최대 800ms 클럭 안정화 폴링 적용</li>
+              <li><strong>실시간 비트퍼펙트 검증 UI</strong>: 하단 배지·오디오 출력·신호 경로에서 Direct HAL 여부, 실제 하드웨어 물리 포맷, Hog 점유 상태를 실시간 표시</li>
             </ul>
           </div>
         </div>

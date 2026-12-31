@@ -687,6 +687,8 @@ struct SignalInfo: Equatable {
     var bitPerfect: Bool
     var attenuated = false
     var exclusiveHog: Bool
+    var directHal: Bool = false
+    var physicalFormatSummary: String = ""
     var soxUsed: Bool
     var dsdConverted: Bool
 
@@ -706,6 +708,14 @@ struct SignalInfo: Equatable {
     var compactBadge: String {
         if dsdConverted {
             return "DSD → \(Self.formatRate(outputRate)) · SoX"
+        }
+        if bitPerfect {
+            let bits = outputBits > 0 ? "\(outputBits)bit · " : ""
+            let hog = exclusiveHog ? " · Hog" : ""
+            return "Bit-Perfect · \(bits)\(Self.formatRate(outputRate))\(hog)"
+        }
+        if attenuated {
+            return "감쇠 · \(inputSummary.replacingOccurrences(of: " / ", with: " · "))"
         }
         if inputRate == outputRate {
             return inputSummary.replacingOccurrences(of: " / ", with: " · ")

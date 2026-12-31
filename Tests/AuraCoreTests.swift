@@ -721,6 +721,110 @@ func testAuditFixes() throws {
     let spRaw = "paused\tKawaki wo Ameku\tMinami\tKawaki wo Ameku\t\t0\t251.2\t30.5\tfalse\ttrue\t0\t0\thttps://i.scdn.co/image/test"
     let spParsed = AppAudioTapEngine.parseExternalPollOutput(spRaw, appName: "Spotify", bundleID: TappableAudioApp.spotifyBundleID)
     check(spParsed?.isPlaying == false && spParsed?.repeatMode == .all && spParsed?.artworkURL == "https://i.scdn.co/image/test", "Spotify metadata & artwork URL parsed")
+
+    // 9. Direct CoreAudio HAL Bit-Perfect format selection, bit-exact PCM writing, auto-unity volume & SignalInfo badges
+    func makePhysDesc(rate: Double, bits: UInt32, isFloat: Bool, channels: UInt32 = 2) -> AudioStreamRangedDescription {
+        let flags: AudioFormatFlags = isFloat
+            ? (kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked)
+            : (kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked)
+        let bytesPerSample = bits / 8
+        let asbd = AudioStreamBasicDescription(
+            mSampleRate: rate,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: flags,
+            mBytesPerPacket: bytesPerSample * channels,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: bytesPerSample * channels,
+            mChannelsPerFrame: channels,
+            mBitsPerChannel: bits,
+            mReserved: 0
+        )
+        return AudioStreamRangedDescription(
+            mFormat: asbd,
+            mSampleRateRange: AudioValueRange(mMinimum: rate, mMaximum: rate)
+        )
+    }
+
+    let dacFormats = [
+        makePhysDesc(rate: 44100, bits: 16, isFloat: false),
+        makePhysDesc(rate: 44100, bits: 24, isFloat: false),
+        makePhysDesc(rate: 44100, bits: 32, isFloat: true),
+        makePhysDesc(rate: 96000, bits: 16, isFloat: false),
+        makePhysDesc(rate: 96000, bits: 32, isFloat: true),
+    ]
+    let chosen24at44 = CoreAudioDevices.chooseBestPhysicalFormat(available: dacFormats, targetRate: 44100, preferredBits: 24)
+    check(chosen24at44?.mBitsPerChannel == 24 && !CoreAudioDevices.isFloatPcm(chosen24at44!), "24-bit/44.1kHz selects 24-bit Integer physical format over 16-bit and Float")
+    let chosen16at44 = CoreAudioDevices.chooseBestPhysicalFormat(available: dacFormats, targetRate: 44100, preferredBits: 16)
+    check(chosen16at44?.mBitsPerChannel == 16 && !CoreAudioDevices.isFloatPcm(chosen16at44!), "16-bit/44.1kHz selects 16-bit Integer physical format")
+    let chosen24at96 = CoreAudioDevices.chooseBestPhysicalFormat(available: dacFormats, targetRate: 96000, preferredBits: 24)
+    check(chosen24at96?.mBitsPerChannel == 32 && CoreAudioDevices.isFloatPcm(chosen24at96!), "24-bit/96kHz prefers 32-bit Float over truncating down to 16-bit Integer")
+    let chosenMissing = CoreAudioDevices.chooseBestPhysicalFormat(available: dacFormats, targetRate: 192000, preferredBits: 24)
+    check(chosenMissing == nil, "Unsupported DAC sample rate returns nil physical format")
+
+    // Bit-exact Direct HAL output conversion tests (Int16, Int32 carrying 24-bit, Float32 multi-ch)
+    let int16SamplesL: [Int16] = [-32768, -12345, 0, 32767]
+    let int16SamplesR: [Int16] = [32767, 0, -1, -32768]
+    let flt16L = int16SamplesL.map { Float($0) / 32768.0 }
+    let flt16R = int16SamplesR.map { Float($0) / 32768.0 }
+    var outInt16 = [Int16](repeating: 0, count: 8)
+    let fmtInt16 = makePhysDesc(rate: 44100, bits: 16, isFloat: false).mFormat
+    outInt16.withUnsafeMutableBytes { raw in
+        var abl = AudioBufferList(
+            mNumberBuffers: 1,
+            mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress)
+        )
+        withUnsafeMutablePointer(to: &abl) { ptr in
+            check(AudioPlayer.halFrameCount(in: ptr, format: fmtInt16) == 4, "halFrameCount computes exact Int16 stereo frame count")
+            AudioPlayer.writeHalOutput(left: flt16L, right: flt16R, frameOffset: 0, frames: 4, to: ptr, format: fmtInt16)
+        }
+    }
+    check(outInt16[0] == -32768 && outInt16[1] == 32767 && outInt16[2] == -12345 && outInt16[5] == -1 && outInt16[6] == 32767 && outInt16[7] == -32768, "Direct HAL Int16 output is bit-exact across full dynamic range")
+
+    let int24SamplesL: [Int32] = [-8388608, -1234567, 0, 8388607]
+    let int24SamplesR: [Int32] = [8388607, 42, -1, -8388608]
+    let flt24L = int24SamplesL.map { Float($0) / 8388608.0 }
+    let flt24R = int24SamplesR.map { Float($0) / 8388608.0 }
+    var outInt32 = [Int32](repeating: 0, count: 8)
+    let fmtInt32 = makePhysDesc(rate: 96000, bits: 32, isFloat: false).mFormat
+    outInt32.withUnsafeMutableBytes { raw in
+        var abl = AudioBufferList(
+            mNumberBuffers: 1,
+            mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress)
+        )
+        withUnsafeMutablePointer(to: &abl) { ptr in
+            AudioPlayer.writeHalOutput(left: flt24L, right: flt24R, frameOffset: 0, frames: 4, to: ptr, format: fmtInt32)
+        }
+    }
+    check(outInt32[0] == (-8388608 << 8) && outInt32[1] == (8388607 << 8) && outInt32[2] == (-1234567 << 8) && outInt32[3] == (42 << 8) && outInt32[5] == (-1 << 8) && outInt32[6] == (8388607 << 8), "Direct HAL 24-in-32 Int32 output is 100% bit-exact (0 LSB error)")
+
+    var out4chFloat = [Float](repeating: 99.0, count: 16)
+    let fmt4chFloat = makePhysDesc(rate: 48000, bits: 32, isFloat: true, channels: 4).mFormat
+    out4chFloat.withUnsafeMutableBytes { raw in
+        var abl = AudioBufferList(
+            mNumberBuffers: 1,
+            mBuffers: AudioBuffer(mNumberChannels: 4, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress)
+        )
+        withUnsafeMutablePointer(to: &abl) { ptr in
+            AudioPlayer.writeHalOutput(left: flt16L, right: flt16R, frameOffset: 0, frames: 4, to: ptr, format: fmt4chFloat)
+        }
+    }
+    check(out4chFloat[0] == flt16L[0] && out4chFloat[1] == flt16R[0] && out4chFloat[2] == 0 && out4chFloat[3] == 0, "Direct HAL multi-channel Float32 writes L/R and zeroes unused channels")
+
+    // Auto-unity volume snap when enabling Bit-Perfect
+    let bpPlayer = AudioPlayer()
+    check(bpPlayer.volume < 1.0, "Default player volume starts below 100%")
+    var bpCfg = AudioConfig()
+    bpCfg.bitPerfect = true
+    bpPlayer.applyConfig(bpCfg)
+    check(abs(bpPlayer.volume - 1.0) < 1e-6, "Enabling Bit-Perfect automatically snaps volume to 100% unity")
+
+    // SignalInfo compactBadge clarity
+    let bpSig = SignalInfo(inputRate: 44100, inputBits: 24, outputRate: 44100, outputBits: 24, channels: 2, deviceName: "DAC", bitPerfect: true, attenuated: false, exclusiveHog: true, directHal: true, physicalFormatSummary: "44.1 kHz · 24-bit Integer", soxUsed: false, dsdConverted: false)
+    check(bpSig.compactBadge == "Bit-Perfect · 24bit · 44.1 kHz · Hog", "Bit-Perfect + Hog compactBadge clearly reports active Bit-Perfect state")
+    var attSig = bpSig
+    attSig.bitPerfect = false
+    attSig.attenuated = true
+    check(attSig.compactBadge.hasPrefix("감쇠 · "), "Attenuated Bit-Perfect compactBadge clearly warns of attenuation")
 }
 #endif
 

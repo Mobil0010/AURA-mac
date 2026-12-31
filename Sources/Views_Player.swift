@@ -86,7 +86,9 @@ struct BottomPlayerBar: View {
                         Button {
                             showSignalPath = true
                         } label: {
-                            let badgeTint = AuraPalette.accent(scheme)
+                            let badgeTint = sig.bitPerfect
+                                ? AuraPalette.mint(scheme)
+                                : (sig.attenuated ? AuraPalette.warning(scheme) : AuraPalette.accent(scheme))
                             Text(sig.compactBadge)
                                 .auraFont(.caption2, weight: .medium, monospacedDigit: true)
                                 .lineLimit(1)

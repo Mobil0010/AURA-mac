@@ -148,6 +148,202 @@ enum CoreAudioDevices {
         return status == noErr
     }
 
+    static func isHoggedBySelf(deviceID: AudioDeviceID) -> Bool {
+        guard deviceID != 0 else { return false }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyHogMode,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var pid: pid_t = -1
+        var size = UInt32(MemoryLayout<pid_t>.size)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &pid) == noErr else {
+            return false
+        }
+        return pid == getpid()
+    }
+
+    static func outputStreamIDs(deviceID: AudioDeviceID) -> [AudioStreamID] {
+        guard deviceID != 0 else { return [] }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreams,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr, size > 0 else {
+            return []
+        }
+        let count = Int(size) / MemoryLayout<AudioStreamID>.size
+        var streams = [AudioStreamID](repeating: 0, count: count)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &streams) == noErr else {
+            return []
+        }
+        return streams
+    }
+
+    static func availablePhysicalFormats(streamID: AudioStreamID) -> [AudioStreamRangedDescription] {
+        guard streamID != 0 else { return [] }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioStreamPropertyAvailablePhysicalFormats,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(streamID, &address, 0, nil, &size) == noErr, size > 0 else {
+            return []
+        }
+        let count = Int(size) / MemoryLayout<AudioStreamRangedDescription>.size
+        var list = [AudioStreamRangedDescription](repeating: AudioStreamRangedDescription(), count: count)
+        guard AudioObjectGetPropertyData(streamID, &address, 0, nil, &size, &list) == noErr else {
+            return []
+        }
+        return list
+    }
+
+    static func currentPhysicalFormat(deviceID: AudioDeviceID) -> AudioStreamBasicDescription? {
+        guard let streamID = outputStreamIDs(deviceID: deviceID).first else { return nil }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioStreamPropertyPhysicalFormat,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var asbd = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        guard AudioObjectGetPropertyData(streamID, &address, 0, nil, &size, &asbd) == noErr else {
+            return nil
+        }
+        return asbd
+    }
+
+    static func currentVirtualFormat(deviceID: AudioDeviceID) -> AudioStreamBasicDescription? {
+        guard deviceID != 0 else { return nil }
+        var devAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamFormat,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var asbd = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        if AudioObjectGetPropertyData(deviceID, &devAddr, 0, nil, &size, &asbd) == noErr,
+           asbd.mFormatID == kAudioFormatLinearPCM {
+            return asbd
+        }
+        guard let streamID = outputStreamIDs(deviceID: deviceID).first else { return nil }
+        var streamAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioStreamPropertyVirtualFormat,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        if AudioObjectGetPropertyData(streamID, &streamAddr, 0, nil, &size, &asbd) == noErr,
+           asbd.mFormatID == kAudioFormatLinearPCM {
+            return asbd
+        }
+        return nil
+    }
+
+    static func isFloatPcm(_ asbd: AudioStreamBasicDescription) -> Bool {
+        (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+    }
+
+    static func describePhysicalFormat(_ asbd: AudioStreamBasicDescription) -> String {
+        let rate = SignalInfo.formatRate(Int(asbd.mSampleRate.rounded()))
+        let bits = Int(asbd.mBitsPerChannel)
+        let kind = isFloatPcm(asbd) ? "Float" : "Integer"
+        if bits > 0 {
+            return "\(rate) · \(bits)-bit \(kind)"
+        }
+        return "\(rate) · \(kind)"
+    }
+
+    static func chooseBestPhysicalFormat(
+        available: [AudioStreamRangedDescription],
+        targetRate: Int,
+        preferredBits: Int
+    ) -> AudioStreamBasicDescription? {
+        guard targetRate > 0 else { return nil }
+        let wantedRate = Float64(targetRate)
+        let minBits = preferredBits > 0 ? preferredBits : 24
+
+        var candidates: [(asbd: AudioStreamBasicDescription, score: Int)] = []
+        for entry in available {
+            var fmt = entry.mFormat
+            guard fmt.mFormatID == kAudioFormatLinearPCM, fmt.mChannelsPerFrame >= 2 else { continue }
+            let minR = entry.mSampleRateRange.mMinimum
+            let maxR = entry.mSampleRateRange.mMaximum
+            let matchesRange = (minR > 0 && maxR > 0)
+                ? (wantedRate >= minR - 1.0 && wantedRate <= maxR + 1.0)
+                : (abs(fmt.mSampleRate - wantedRate) <= 1.0)
+            guard matchesRange else { continue }
+            fmt.mSampleRate = wantedRate
+
+            let bits = Int(fmt.mBitsPerChannel)
+            let isFloat = isFloatPcm(fmt)
+            let isSignedInt = !isFloat && ((fmt.mFormatFlags & kAudioFormatFlagIsSignedInteger) != 0 || bits >= 16)
+            let isStereo = fmt.mChannelsPerFrame == 2
+            let stereoBonus = isStereo ? 50 : 0
+
+            let score: Int
+            if isSignedInt && bits >= minBits {
+                // Prefer native signed integer PCM with smallest adequate bit depth (e.g. 24-bit for 24-bit, 16-bit for 16-bit)
+                score = 10_000 + stereoBonus - (bits - minBits) * 10
+            } else if isFloat && bits >= 32 {
+                // Prefer 32-bit float over truncating 24-bit tracks down to 16-bit integer
+                score = 5_000 + stereoBonus
+            } else if isSignedInt {
+                // Last resort: highest available integer bit depth at the exact sample rate
+                score = 1_000 + stereoBonus + bits * 10
+            } else {
+                score = 100 + stereoBonus + bits
+            }
+            candidates.append((fmt, score))
+        }
+        return candidates.max(by: { $0.score < $1.score })?.asbd
+    }
+
+    static func physicalFormatMatches(
+        _ current: AudioStreamBasicDescription?,
+        target: AudioStreamBasicDescription?
+    ) -> Bool {
+        guard let c = current, let t = target else { return true }
+        return abs(c.mSampleRate - t.mSampleRate) <= 1.0
+            && c.mBitsPerChannel == t.mBitsPerChannel
+            && isFloatPcm(c) == isFloatPcm(t)
+    }
+
+    @discardableResult
+    static func setPhysicalFormat(deviceID: AudioDeviceID, targetRate: Int, preferredBits: Int) -> Bool {
+        let streams = outputStreamIDs(deviceID: deviceID)
+        guard !streams.isEmpty else { return false }
+        var applied = false
+        for streamID in streams {
+            let formats = availablePhysicalFormats(streamID: streamID)
+            guard var chosen = chooseBestPhysicalFormat(
+                available: formats,
+                targetRate: targetRate,
+                preferredBits: preferredBits
+            ) else { continue }
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioStreamPropertyPhysicalFormat,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            let status = AudioObjectSetPropertyData(
+                streamID,
+                &address,
+                0,
+                nil,
+                UInt32(MemoryLayout<AudioStreamBasicDescription>.size),
+                &chosen
+            )
+            if status == noErr {
+                applied = true
+            }
+        }
+        return applied
+    }
+
     static func deviceName(deviceID: AudioDeviceID) -> String {
         stringProperty(deviceID: deviceID, selector: kAudioObjectPropertyName) ?? "시스템 기본 출력"
     }
@@ -535,6 +731,11 @@ final class AudioPlayer: ObservableObject {
 
     private var hoggedDeviceID: AudioDeviceID = 0
     private var activeEngineDeviceID: AudioDeviceID = 0
+    private var halDeviceID: AudioDeviceID = 0
+    private var halIOProcID: AudioDeviceIOProcID?
+    private var halUsingDirectOutput: Bool = false
+    private var halVirtualFormat: AudioStreamBasicDescription?
+    private var lastIntentionalHardwareSwitchAt: TimeInterval = 0
     private var playbackGeneration: Int = 0
     private var isPausedFlag: Bool = true
     private var reachedEOF: Bool = false
@@ -589,8 +790,372 @@ final class AudioPlayer: ObservableObject {
             NotificationCenter.default.removeObserver(obs)
         }
         uiTimer?.invalidate()
+        teardownHalOutput()
         releaseHogIfNeeded()
         engine.stop()
+    }
+
+    private final class HalRenderContext {
+        let scratchCapacity: Int
+        let scratchL: UnsafeMutablePointer<Float>
+        let scratchR: UnsafeMutablePointer<Float>
+
+        init(scratchCapacity: Int = 16384) {
+            self.scratchCapacity = scratchCapacity
+            self.scratchL = .allocate(capacity: scratchCapacity)
+            self.scratchR = .allocate(capacity: scratchCapacity)
+            self.scratchL.initialize(repeating: 0, count: scratchCapacity)
+            self.scratchR.initialize(repeating: 0, count: scratchCapacity)
+        }
+
+        deinit {
+            scratchL.deallocate()
+            scratchR.deallocate()
+        }
+    }
+
+    private var isOutputActive: Bool {
+        halUsingDirectOutput || (sourceNode != nil && engine.isRunning)
+    }
+
+    private func teardownHalOutput() {
+        if let procID = halIOProcID, halDeviceID != 0 {
+            AudioDeviceStop(halDeviceID, procID)
+            AudioDeviceDestroyIOProcID(halDeviceID, procID)
+        }
+        halIOProcID = nil
+        halDeviceID = 0
+        halUsingDirectOutput = false
+        halVirtualFormat = nil
+    }
+
+    private func teardownAVAudioEngine() {
+        if let obs = configChangeObserver {
+            NotificationCenter.default.removeObserver(obs)
+            configChangeObserver = nil
+        }
+        engine.stop()
+        engine.reset()
+        sourceNode = nil
+        engine = AVAudioEngine()
+        observeEngineConfigurationChanges()
+    }
+
+    private func resolveSelectedDevice() -> (deviceID: AudioDeviceID, usingCustomDevice: Bool) {
+        if !activeConfig.preferredDeviceUID.isEmpty,
+           let match = outputDevices.first(where: { $0.uid == activeConfig.preferredDeviceUID }) {
+            return (match.deviceID, true)
+        }
+        return (CoreAudioDevices.defaultOutputDeviceID(), false)
+    }
+
+    @inline(__always)
+    private static func floatToInt16(_ s: Float) -> Int16 {
+        let scaled = Double(s) * 32768.0
+        if scaled >= 32767.0 { return Int16.max }
+        if scaled <= -32768.0 { return Int16.min }
+        return Int16(scaled.rounded())
+    }
+
+    @inline(__always)
+    private static func floatToInt24(_ s: Float) -> Int32 {
+        let scaled = Double(s) * 8388608.0
+        if scaled >= 8388607.0 { return 8388607 }
+        if scaled <= -8388608.0 { return -8388608 }
+        return Int32(scaled.rounded())
+    }
+
+    @inline(__always)
+    private static func floatToInt32(_ s: Float) -> Int32 {
+        let scaled = Double(s) * 2147483648.0
+        if scaled >= 2147483647.0 { return Int32.max }
+        if scaled <= -2147483648.0 { return Int32.min }
+        return Int32(scaled.rounded())
+    }
+
+    static func halFrameCount(in outputList: UnsafePointer<AudioBufferList>, format: AudioStreamBasicDescription) -> Int {
+        let abl = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: outputList))
+        guard let first = abl.first, first.mData != nil, first.mDataByteSize > 0 else { return 0 }
+        let bytesPerSample = max(1, Int(format.mBitsPerChannel) / 8)
+        let isNonInterleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+            || (abl.count >= 2 && first.mNumberChannels == 1)
+        let bytesPerFrame: Int
+        if isNonInterleaved {
+            bytesPerFrame = format.mBytesPerFrame > 0 ? Int(format.mBytesPerFrame) : bytesPerSample
+        } else {
+            let ch = max(1, Int(first.mNumberChannels))
+            bytesPerFrame = format.mBytesPerFrame > 0 ? Int(format.mBytesPerFrame) : ch * bytesPerSample
+        }
+        return bytesPerFrame > 0 ? Int(first.mDataByteSize) / bytesPerFrame : 0
+    }
+
+    static func writeHalOutput(
+        left: UnsafePointer<Float>,
+        right: UnsafePointer<Float>,
+        frameOffset: Int,
+        frames: Int,
+        to outputList: UnsafeMutablePointer<AudioBufferList>,
+        format: AudioStreamBasicDescription
+    ) {
+        guard frames > 0 else { return }
+        let abl = UnsafeMutableAudioBufferListPointer(outputList)
+        guard !abl.isEmpty else { return }
+
+        let isFloat = (format.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+        let bits = Int(format.mBitsPerChannel)
+        let isNonInterleaved = (format.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+            || (abl.count >= 2 && abl[0].mNumberChannels == 1)
+
+        if isFloat && bits == 32 {
+            if isNonInterleaved && abl.count >= 2 {
+                if let pL = abl[0].mData?.assumingMemoryBound(to: Float.self) {
+                    memcpy(pL.advanced(by: frameOffset), left, frames * MemoryLayout<Float>.size)
+                }
+                if let pR = abl[1].mData?.assumingMemoryBound(to: Float.self) {
+                    memcpy(pR.advanced(by: frameOffset), right, frames * MemoryLayout<Float>.size)
+                }
+                if abl.count > 2 {
+                    for b in 2..<abl.count {
+                        if let p = abl[b].mData?.assumingMemoryBound(to: Float.self) {
+                            memset(p.advanced(by: frameOffset), 0, frames * MemoryLayout<Float>.size)
+                        }
+                    }
+                }
+            } else if let dst = abl[0].mData?.assumingMemoryBound(to: Float.self) {
+                let ch = max(1, Int(abl[0].mNumberChannels))
+                if ch == 2 {
+                    let base = dst.advanced(by: frameOffset * 2)
+                    for i in 0..<frames {
+                        base[i * 2] = left[i]
+                        base[i * 2 + 1] = right[i]
+                    }
+                } else if ch == 1 {
+                    let base = dst.advanced(by: frameOffset)
+                    for i in 0..<frames {
+                        base[i] = (left[i] + right[i]) * 0.5
+                    }
+                } else {
+                    let base = dst.advanced(by: frameOffset * ch)
+                    for i in 0..<frames {
+                        let idx = i * ch
+                        base[idx] = left[i]
+                        base[idx + 1] = right[i]
+                        for c in 2..<ch { base[idx + c] = 0 }
+                    }
+                }
+                if abl.count > 1 {
+                    for b in 1..<abl.count {
+                        if let p = abl[b].mData?.assumingMemoryBound(to: Float.self) {
+                            let bch = max(1, Int(abl[b].mNumberChannels))
+                            memset(p.advanced(by: frameOffset * bch), 0, frames * bch * MemoryLayout<Float>.size)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        if !isFloat && bits == 32 {
+            if isNonInterleaved && abl.count >= 2 {
+                if let pL = abl[0].mData?.assumingMemoryBound(to: Int32.self),
+                   let pR = abl[1].mData?.assumingMemoryBound(to: Int32.self) {
+                    let dL = pL.advanced(by: frameOffset)
+                    let dR = pR.advanced(by: frameOffset)
+                    for i in 0..<frames {
+                        dL[i] = floatToInt32(left[i])
+                        dR[i] = floatToInt32(right[i])
+                    }
+                }
+                if abl.count > 2 {
+                    for b in 2..<abl.count {
+                        if let p = abl[b].mData?.assumingMemoryBound(to: Int32.self) {
+                            memset(p.advanced(by: frameOffset), 0, frames * MemoryLayout<Int32>.size)
+                        }
+                    }
+                }
+            } else if let dst = abl[0].mData?.assumingMemoryBound(to: Int32.self) {
+                let ch = max(1, Int(abl[0].mNumberChannels))
+                let base = dst.advanced(by: frameOffset * ch)
+                if ch == 1 {
+                    for i in 0..<frames { base[i] = floatToInt32((left[i] + right[i]) * 0.5) }
+                } else {
+                    for i in 0..<frames {
+                        let idx = i * ch
+                        base[idx] = floatToInt32(left[i])
+                        base[idx + 1] = floatToInt32(right[i])
+                        for c in 2..<ch { base[idx + c] = 0 }
+                    }
+                }
+                if abl.count > 1 {
+                    for b in 1..<abl.count {
+                        if let p = abl[b].mData?.assumingMemoryBound(to: Int32.self) {
+                            let bch = max(1, Int(abl[b].mNumberChannels))
+                            memset(p.advanced(by: frameOffset * bch), 0, frames * bch * MemoryLayout<Int32>.size)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        if !isFloat && bits == 16 {
+            if isNonInterleaved && abl.count >= 2 {
+                if let pL = abl[0].mData?.assumingMemoryBound(to: Int16.self),
+                   let pR = abl[1].mData?.assumingMemoryBound(to: Int16.self) {
+                    let dL = pL.advanced(by: frameOffset)
+                    let dR = pR.advanced(by: frameOffset)
+                    for i in 0..<frames {
+                        dL[i] = floatToInt16(left[i])
+                        dR[i] = floatToInt16(right[i])
+                    }
+                }
+                if abl.count > 2 {
+                    for b in 2..<abl.count {
+                        if let p = abl[b].mData?.assumingMemoryBound(to: Int16.self) {
+                            memset(p.advanced(by: frameOffset), 0, frames * MemoryLayout<Int16>.size)
+                        }
+                    }
+                }
+            } else if let dst = abl[0].mData?.assumingMemoryBound(to: Int16.self) {
+                let ch = max(1, Int(abl[0].mNumberChannels))
+                let base = dst.advanced(by: frameOffset * ch)
+                if ch == 1 {
+                    for i in 0..<frames { base[i] = floatToInt16((left[i] + right[i]) * 0.5) }
+                } else {
+                    for i in 0..<frames {
+                        let idx = i * ch
+                        base[idx] = floatToInt16(left[i])
+                        base[idx + 1] = floatToInt16(right[i])
+                        for c in 2..<ch { base[idx + c] = 0 }
+                    }
+                }
+                if abl.count > 1 {
+                    for b in 1..<abl.count {
+                        if let p = abl[b].mData?.assumingMemoryBound(to: Int16.self) {
+                            let bch = max(1, Int(abl[b].mNumberChannels))
+                            memset(p.advanced(by: frameOffset * bch), 0, frames * bch * MemoryLayout<Int16>.size)
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        if !isFloat && bits == 24 {
+            @inline(__always)
+            func write24(_ ptr: UnsafeMutablePointer<UInt8>, _ value: Int32) {
+                let u = UInt32(bitPattern: value)
+                ptr[0] = UInt8(u & 0xFF)
+                ptr[1] = UInt8((u >> 8) & 0xFF)
+                ptr[2] = UInt8((u >> 16) & 0xFF)
+            }
+            if isNonInterleaved && abl.count >= 2 {
+                if let pL = abl[0].mData?.assumingMemoryBound(to: UInt8.self),
+                   let pR = abl[1].mData?.assumingMemoryBound(to: UInt8.self) {
+                    for i in 0..<frames {
+                        let off = (frameOffset + i) * 3
+                        write24(pL.advanced(by: off), floatToInt24(left[i]))
+                        write24(pR.advanced(by: off), floatToInt24(right[i]))
+                    }
+                }
+            } else if let dst = abl[0].mData?.assumingMemoryBound(to: UInt8.self) {
+                let ch = max(1, Int(abl[0].mNumberChannels))
+                for i in 0..<frames {
+                    let base = (frameOffset + i) * ch * 3
+                    if ch == 1 {
+                        write24(dst.advanced(by: base), floatToInt24((left[i] + right[i]) * 0.5))
+                    } else {
+                        write24(dst.advanced(by: base), floatToInt24(left[i]))
+                        write24(dst.advanced(by: base + 3), floatToInt24(right[i]))
+                        for c in 2..<ch {
+                            let off = base + c * 3
+                            dst[off] = 0; dst[off + 1] = 0; dst[off + 2] = 0
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func startDirectHalOutput(deviceID: AudioDeviceID, targetRate: Double, wantedRingFrames: Int) -> Bool {
+        guard deviceID != 0,
+              let vFmt = CoreAudioDevices.currentVirtualFormat(deviceID: deviceID),
+              vFmt.mFormatID == kAudioFormatLinearPCM else {
+            return false
+        }
+        let bits = Int(vFmt.mBitsPerChannel)
+        let isFloat = (vFmt.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+        guard (isFloat && bits == 32) || (!isFloat && (bits == 16 || bits == 24 || bits == 32)) else {
+            return false
+        }
+
+        teardownHalOutput()
+        teardownAVAudioEngine()
+
+        let finalRate = vFmt.mSampleRate > 0 ? vFmt.mSampleRate : targetRate
+        engineSampleRate = finalRate
+        activeEngineDeviceID = deviceID
+        ring.resize(capacityFrames: wantedRingFrames)
+        dsp.configureStream(sampleRate: finalRate, channels: 2)
+        syncDsp()
+
+        let ctx = HalRenderContext(scratchCapacity: 16384)
+        let ringRef = self.ring
+        let dspRef = self.dsp
+        let lockRef = self.stateLock
+        let fmt = vFmt
+
+        var procID: AudioDeviceIOProcID?
+        let createStatus = AudioDeviceCreateIOProcIDWithBlock(&procID, deviceID, nil) { [weak self] _, _, _, outOutputData, _ in
+            let totalFrames = AudioPlayer.halFrameCount(in: outOutputData, format: fmt)
+            guard totalFrames > 0 else { return }
+
+            lockRef.lock()
+            let paused = self?.isPausedFlag ?? true
+            lockRef.unlock()
+
+            var offset = 0
+            while offset < totalFrames {
+                let chunk = min(totalFrames - offset, ctx.scratchCapacity)
+                if paused {
+                    memset(ctx.scratchL, 0, chunk * MemoryLayout<Float>.size)
+                    memset(ctx.scratchR, 0, chunk * MemoryLayout<Float>.size)
+                } else {
+                    let read = ringRef.read(left: ctx.scratchL, right: ctx.scratchR, frames: chunk)
+                    if read < chunk {
+                        memset(ctx.scratchL.advanced(by: read), 0, (chunk - read) * MemoryLayout<Float>.size)
+                        memset(ctx.scratchR.advanced(by: read), 0, (chunk - read) * MemoryLayout<Float>.size)
+                    }
+                    if read > 0 {
+                        dspRef.process(buffers: [ctx.scratchL, ctx.scratchR], frameCount: read)
+                    }
+                }
+                AudioPlayer.writeHalOutput(
+                    left: ctx.scratchL,
+                    right: ctx.scratchR,
+                    frameOffset: offset,
+                    frames: chunk,
+                    to: outOutputData,
+                    format: fmt
+                )
+                offset += chunk
+            }
+        }
+        guard createStatus == noErr, let validProcID = procID else {
+            return false
+        }
+
+        let startStatus = AudioDeviceStart(deviceID, validProcID)
+        guard startStatus == noErr else {
+            AudioDeviceDestroyIOProcID(deviceID, validProcID)
+            return false
+        }
+
+        halDeviceID = deviceID
+        halIOProcID = validProcID
+        halVirtualFormat = vFmt
+        halUsingDirectOutput = true
+        return true
     }
 
     private func observeCoreAudioHardwareChanges() {
@@ -648,6 +1213,7 @@ final class AudioPlayer: ObservableObject {
 
     private func handleSystemAudioHardwareChange(defaultOutputChanged: Bool) {
         refreshDevices()
+        let recentlySwitched = (ProcessInfo.processInfo.systemUptime - lastIntentionalHardwareSwitchAt) < 1.5
         let usingSystemDefault = activeConfig.preferredDeviceUID.isEmpty
         let newDefaultID = CoreAudioDevices.defaultOutputDeviceID()
         guard usingSystemDefault else {
@@ -659,26 +1225,20 @@ final class AudioPlayer: ObservableObject {
             return
         }
         guard defaultOutputChanged || (activeEngineDeviceID != 0 && activeEngineDeviceID != newDefaultID) else { return }
+        if recentlySwitched && activeEngineDeviceID == newDefaultID { return }
         if isPlaying, !isPreparing, !waitingForRate, let track = currentTrack {
             rebuildEnginePreservingPosition(targetTrack: track, position: clock.currentTime, resumePlayback: true)
         } else if !isPlaying && !isPreparing && !waitingForRate {
-            // Discard stale AVAudioEngine bound to the previous output device so next Play routes cleanly to the new default (e.g. Mac mini External Headphones)
+            // Discard stale engine / HAL IOProc bound to the previous output device so next Play routes cleanly to the new default
             invalidateIdleEngine()
         }
     }
 
     private func invalidateIdleEngine() {
+        teardownHalOutput()
         releaseHogIfNeeded()
-        if let obs = configChangeObserver {
-            NotificationCenter.default.removeObserver(obs)
-            configChangeObserver = nil
-        }
-        engine.stop()
-        engine.reset()
-        sourceNode = nil
         activeEngineDeviceID = 0
-        engine = AVAudioEngine()
-        observeEngineConfigurationChanges()
+        teardownAVAudioEngine()
     }
 
     private func observeEngineConfigurationChanges() {
@@ -691,6 +1251,9 @@ final class AudioPlayer: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             guard let self else { return }
+            if self.halUsingDirectOutput { return }
+            let recentlySwitched = (ProcessInfo.processInfo.systemUptime - self.lastIntentionalHardwareSwitchAt) < 1.5
+            if recentlySwitched { return }
             if self.isPlaying, !self.isPreparing, !self.waitingForRate, let track = self.currentTrack {
                 let pos = self.clock.currentTime
                 self.rebuildEnginePreservingPosition(targetTrack: track, position: pos, resumePlayback: true)
@@ -708,6 +1271,7 @@ final class AudioPlayer: ObservableObject {
     }
 
     func applyConfig(_ config: AudioConfig) {
+        let bitPerfectJustEnabled = !activeConfig.bitPerfect && config.bitPerfect
         let structuralChange =
             config.preferredDeviceUID != activeConfig.preferredDeviceUID
             || config.exclusiveHogMode != activeConfig.exclusiveHogMode
@@ -722,6 +1286,9 @@ final class AudioPlayer: ObservableObject {
             || config.bitPerfect != activeConfig.bitPerfect
 
         activeConfig = config
+        if bitPerfectJustEnabled && volume < 1.0 {
+            volume = 1.0
+        }
         updateReplayGain(for: currentTrack)
         syncDsp()
 
@@ -836,7 +1403,7 @@ final class AudioPlayer: ObservableObject {
             return
         }
         #if !AURA_CORE_TEST
-        if playbackFailed || sourceNode == nil {
+        if playbackFailed || !isOutputActive {
             errorMessage = ""
             resolveAndStart(track: track, startSeconds: currentTime, startPlaying: true)
             updateNowPlaying()
@@ -855,7 +1422,7 @@ final class AudioPlayer: ObservableObject {
             return
         }
         #if !AURA_CORE_TEST
-        if !engine.isRunning {
+        if !halUsingDirectOutput && !engine.isRunning {
             do {
                 try engine.start()
             } catch {
@@ -1042,18 +1609,10 @@ final class AudioPlayer: ObservableObject {
         let wasPlaying = resumePlayback ?? isPlaying
         let pos = position ?? currentTime
         let track = targetTrack ?? currentTrack
+        teardownHalOutput()
         releaseHogIfNeeded()
-        if let obs = configChangeObserver {
-            NotificationCenter.default.removeObserver(obs)
-            configChangeObserver = nil
-        }
-        engine.stop()
-        if let node = sourceNode {
-            engine.detach(node)
-            sourceNode = nil
-        }
-        engine = AVAudioEngine()
-        observeEngineConfigurationChanges()
+        activeEngineDeviceID = 0
+        teardownAVAudioEngine()
         if let track {
             resolveAndStart(track: track, startSeconds: pos, startPlaying: wasPlaying)
         }
@@ -1165,18 +1724,19 @@ final class AudioPlayer: ObservableObject {
             desiredRate = wantedSourceRate
         }
 
-        let device = outputDevices.first { $0.uid == activeConfig.preferredDeviceUID }?.deviceID ?? CoreAudioDevices.defaultOutputDeviceID()
+        let (device, _) = resolveSelectedDevice()
         let targetHardwareRate: Int
         if activeConfig.bitPerfect {
             targetHardwareRate = desiredRate
         } else {
             targetHardwareRate = CoreAudioDevices.bestSupportedRate(deviceID: device, desired: desiredRate) ?? desiredRate
         }
+
         func finish(_ switched: Bool) {
             guard isGenerationCurrent(gen) else { return }
             waitingForRate = false
             ensureEngineReady(for: track, dsdConverted: dsdConverted, rateSwitched: switched)
-            guard engine.isRunning else {
+            guard isOutputActive else {
                 playbackFailed = true
                 stateLock.lock()
                 buffering = false
@@ -1187,35 +1747,111 @@ final class AudioPlayer: ObservableObject {
             }
             startDecoding(url: playableURL, generation: gen, startSeconds: startSeconds)
         }
-        guard (activeConfig.autoMatchSampleRate || activeConfig.bitPerfect), targetHardwareRate > 0,
-              CoreAudioDevices.sampleRate(deviceID: device) != targetHardwareRate else { finish(false); return }
+
+        let currentDevRate = CoreAudioDevices.sampleRate(deviceID: device)
+        let wantsBitPerfectPcm = activeConfig.bitPerfect && !dsdConverted
+        let needsRateSwitch = (activeConfig.autoMatchSampleRate || activeConfig.bitPerfect)
+            && targetHardwareRate > 0
+            && currentDevRate != targetHardwareRate
+
+        var desiredPhysFormat: AudioStreamBasicDescription? = nil
+        var needsPhysicalFormatSwitch = false
+        if wantsBitPerfectPcm && targetHardwareRate > 0,
+           let streamID = CoreAudioDevices.outputStreamIDs(deviceID: device).first {
+            let avail = CoreAudioDevices.availablePhysicalFormats(streamID: streamID)
+            desiredPhysFormat = CoreAudioDevices.chooseBestPhysicalFormat(
+                available: avail,
+                targetRate: targetHardwareRate,
+                preferredBits: track.bitDepth
+            )
+            let currentPhys = CoreAudioDevices.currentPhysicalFormat(deviceID: device)
+            if desiredPhysFormat != nil && !CoreAudioDevices.physicalFormatMatches(currentPhys, target: desiredPhysFormat) {
+                needsPhysicalFormatSwitch = true
+            }
+        }
+
+        let needsHogAcquire = activeConfig.exclusiveHogMode && (hoggedDeviceID != device || !CoreAudioDevices.isHoggedBySelf(deviceID: device))
+        let needsHogRelease = !activeConfig.exclusiveHogMode && hoggedDeviceID != 0
+
+        guard needsRateSwitch || needsPhysicalFormatSwitch || needsHogAcquire || needsHogRelease else {
+            finish(false)
+            return
+        }
+
         waitingForRate = true
-        engine.stop()
-        guard CoreAudioDevices.setSampleRate(deviceID: device, rate: targetHardwareRate) else { finish(false); return }
+        lastIntentionalHardwareSwitchAt = ProcessInfo.processInfo.systemUptime
+
+        // Release both Direct HAL and AVAudioEngine before acquiring Hog / switching DAC clock or physical format
+        teardownHalOutput()
+        teardownAVAudioEngine()
+
+        // Sequence 1: Acquire or release Hog Mode BEFORE switching physical format / sample rate
+        var hogChanged = false
+        if activeConfig.exclusiveHogMode {
+            if hoggedDeviceID != device {
+                releaseHogIfNeeded()
+                if CoreAudioDevices.setHogMode(deviceID: device, exclusive: true) {
+                    hoggedDeviceID = device
+                    hogChanged = true
+                }
+            } else if !CoreAudioDevices.isHoggedBySelf(deviceID: device) {
+                if CoreAudioDevices.setHogMode(deviceID: device, exclusive: true) {
+                    hoggedDeviceID = device
+                    hogChanged = true
+                }
+            }
+        } else if hoggedDeviceID != 0 {
+            releaseHogIfNeeded()
+            hogChanged = true
+        }
+
+        // Sequence 2: Switch DAC physical stream format (bit depth + sample rate) or nominal sample rate
+        var formatSwitched = false
+        if wantsBitPerfectPcm && (needsPhysicalFormatSwitch || needsRateSwitch) {
+            if CoreAudioDevices.setPhysicalFormat(deviceID: device, targetRate: targetHardwareRate, preferredBits: track.bitDepth) {
+                formatSwitched = true
+            }
+        }
+        if (needsRateSwitch || (wantsBitPerfectPcm && CoreAudioDevices.sampleRate(deviceID: device) != targetHardwareRate)),
+           targetHardwareRate > 0 {
+            if CoreAudioDevices.setSampleRate(deviceID: device, rate: targetHardwareRate) {
+                formatSwitched = true
+            }
+        }
+
+        guard formatSwitched || hogChanged else {
+            finish(false)
+            return
+        }
+
+        // Wait up to 800ms for USB DAC / CoreAudio HAL clock & physical format to settle cleanly
+        let settleDelay = hogChanged && !formatSwitched ? 0.03 : 0.02
         func poll(_ attempts: Int) {
             guard isGenerationCurrent(gen) else { return }
-            if attempts == 0 || CoreAudioDevices.sampleRate(deviceID: device) == targetHardwareRate { finish(true); return }
+            let rateOK = !needsRateSwitch || targetHardwareRate <= 0 || CoreAudioDevices.sampleRate(deviceID: device) == targetHardwareRate
+            let physOK = !needsPhysicalFormatSwitch || CoreAudioDevices.physicalFormatMatches(
+                CoreAudioDevices.currentPhysicalFormat(deviceID: device),
+                target: desiredPhysFormat
+            )
+            if attempts == 0 || (rateOK && physOK) {
+                lastIntentionalHardwareSwitchAt = ProcessInfo.processInfo.systemUptime
+                finish(true)
+                return
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.01) { poll(attempts - 1) }
         }
-        poll(25)
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay) {
+            poll(80)
+        }
         #endif
     }
 
     private func ensureEngineReady(for track: Track, dsdConverted: Bool, rateSwitched: Bool) {
-        let selectedDeviceID: AudioDeviceID
-        let usingCustomDevice: Bool
-        if !activeConfig.preferredDeviceUID.isEmpty,
-           let match = outputDevices.first(where: { $0.uid == activeConfig.preferredDeviceUID }) {
-            selectedDeviceID = match.deviceID
-            usingCustomDevice = true
-        } else {
-            selectedDeviceID = CoreAudioDevices.defaultOutputDeviceID()
-            usingCustomDevice = false
-        }
+        let (selectedDeviceID, usingCustomDevice) = resolveSelectedDevice()
 
         if activeConfig.exclusiveHogMode {
-            if hoggedDeviceID != selectedDeviceID {
-                releaseHogIfNeeded()
+            if hoggedDeviceID != selectedDeviceID || !CoreAudioDevices.isHoggedBySelf(deviceID: selectedDeviceID) {
+                if hoggedDeviceID != selectedDeviceID { releaseHogIfNeeded() }
                 if CoreAudioDevices.setHogMode(deviceID: selectedDeviceID, exclusive: true) {
                     hoggedDeviceID = selectedDeviceID
                 }
@@ -1224,173 +1860,187 @@ final class AudioPlayer: ObservableObject {
             releaseHogIfNeeded()
         }
 
-        let currentAUDevice = engine.outputNode.audioUnit.map { CoreAudioDevices.audioUnitCurrentDevice($0) } ?? 0
         let actualDevRate = Double(CoreAudioDevices.sampleRate(deviceID: selectedDeviceID))
-        let deviceChanged = (activeEngineDeviceID != selectedDeviceID) || (selectedDeviceID != 0 && currentAUDevice != 0 && currentAUDevice != selectedDeviceID)
-        let needFreshEngine = rateSwitched || deviceChanged || activeEngineDeviceID == 0
-        let hwFormatBefore = engine.outputNode.outputFormat(forBus: 0)
-        let outRate: Double
-        if actualDevRate > 0 && (needFreshEngine || usingCustomDevice) {
-            outRate = actualDevRate
-        } else if hwFormatBefore.sampleRate > 0 && !rateSwitched && !usingCustomDevice {
-            outRate = hwFormatBefore.sampleRate
-        } else if actualDevRate > 0 {
-            outRate = actualDevRate
-        } else if hwFormatBefore.sampleRate > 0 {
-            outRate = hwFormatBefore.sampleRate
-        } else {
-            outRate = 48000
-        }
+        let wantsDirectHal = activeConfig.bitPerfect && !dsdConverted && selectedDeviceID != 0
+        let baseRate = actualDevRate > 0 ? actualDevRate : Double(max(44100, track.sampleRate))
+        let wantedRingFrames = max(65536, Int(baseRate * Double(activeConfig.crossfadeSeconds + 2)), Int(baseRate * Double(max(50, activeConfig.bufferMs)) / 1000.0 * 10.0))
 
-        let wantedRingFrames = max(65536, Int(outRate * Double(activeConfig.crossfadeSeconds + 2)), Int(outRate * Double(max(50, activeConfig.bufferMs)) / 1000.0 * 10.0))
-        let needRebuild = sourceNode == nil || needFreshEngine || abs(outRate - engineSampleRate) > 1.0 || !engine.isRunning
-
-        if needRebuild {
-            if needFreshEngine {
-                if let obs = configChangeObserver {
-                    NotificationCenter.default.removeObserver(obs)
-                    configChangeObserver = nil
-                }
-                engine.stop()
-                engine.reset()
-                sourceNode = nil
-                engine = AVAudioEngine()
-                observeEngineConfigurationChanges()
-            } else {
-                engine.stop()
-                if let existing = sourceNode {
-                    engine.detach(existing)
-                    sourceNode = nil
-                }
-            }
-
-            if selectedDeviceID != 0, let audioUnit = engine.outputNode.audioUnit {
-                let boundID = CoreAudioDevices.audioUnitCurrentDevice(audioUnit)
-                if usingCustomDevice || (boundID != selectedDeviceID) {
-                    var devID = selectedDeviceID
-                    AudioUnitSetProperty(
-                        audioUnit,
-                        kAudioOutputUnitProperty_CurrentDevice,
-                        kAudioUnitScope_Global,
-                        0,
-                        &devID,
-                        UInt32(MemoryLayout<AudioDeviceID>.size)
-                    )
-                }
-            }
-            activeEngineDeviceID = selectedDeviceID
-
-            // Re-read hardware output format after clean engine reset / device assignment
-            let hwFormat = engine.outputNode.outputFormat(forBus: 0)
-            let finalRate: Double
-            if actualDevRate > 0 && (rateSwitched || hwFormat.sampleRate <= 0 || abs(hwFormat.sampleRate - actualDevRate) > 1.0) {
-                finalRate = actualDevRate
-            } else if hwFormat.sampleRate > 0 {
-                finalRate = hwFormat.sampleRate
-            } else {
-                finalRate = outRate
-            }
-            engineSampleRate = finalRate
-            ring.resize(capacityFrames: wantedRingFrames)
-            dsp.configureStream(sampleRate: finalRate, channels: 2)
-            syncDsp()
-
-            guard let renderFormat = AVAudioFormat(standardFormatWithSampleRate: finalRate, channels: 2) else { return }
-            let ringRef = self.ring
-            let dspRef = self.dsp
-            let lockRef = self.stateLock
-
-            let node = AVAudioSourceNode(format: renderFormat) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
-                let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
-                guard abl.count >= 2,
-                      let ptrL = abl[0].mData?.assumingMemoryBound(to: Float.self),
-                      let ptrR = abl[1].mData?.assumingMemoryBound(to: Float.self) else {
-                    return noErr
-                }
-                let frames = Int(frameCount)
-                lockRef.lock()
-                let paused = self?.isPausedFlag ?? true
-                lockRef.unlock()
-                if paused {
-                    memset(ptrL, 0, frames * MemoryLayout<Float>.size)
-                    memset(ptrR, 0, frames * MemoryLayout<Float>.size)
-                    return noErr
-                }
-
-                let read = ringRef.read(left: ptrL, right: ptrR, frames: frames)
-                if read < frames {
-                    memset(ptrL.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
-                    memset(ptrR.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
-                }
-                if read > 0 {
-                    dspRef.process(buffers: [ptrL, ptrR], frameCount: read)
-                }
-                return noErr
-            }
-            sourceNode = node
-            engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: renderFormat)
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
-            engine.mainMixerNode.outputVolume = 1.0
-            engine.prepare()
-        }
-
-        if !engine.isRunning {
-            do {
-                try engine.start()
-            } catch {
-                // Retry once with a clean AVAudioEngine if the previous graph became stale
-                if let obs = configChangeObserver {
-                    NotificationCenter.default.removeObserver(obs)
-                    configChangeObserver = nil
-                }
-                engine.stop()
-                engine.reset()
-                sourceNode = nil
-                engine = AVAudioEngine()
-                observeEngineConfigurationChanges()
-                let fallbackRate = max(44100.0, engine.outputNode.outputFormat(forBus: 0).sampleRate)
-                engineSampleRate = fallbackRate
-                dsp.configureStream(sampleRate: fallbackRate, channels: 2)
+        var directHalActive = false
+        if wantsDirectHal {
+            let canReuseHal = halUsingDirectOutput
+                && halDeviceID == selectedDeviceID
+                && !rateSwitched
+                && abs(engineSampleRate - baseRate) <= 1.0
+            if canReuseHal {
+                directHalActive = true
                 syncDsp()
-                if let renderFormat = AVAudioFormat(standardFormatWithSampleRate: fallbackRate, channels: 2) {
-                    let ringRef = self.ring
-                    let dspRef = self.dsp
-                    let lockRef = self.stateLock
-                    let node = AVAudioSourceNode(format: renderFormat) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
-                        let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
-                        guard abl.count >= 2,
-                              let ptrL = abl[0].mData?.assumingMemoryBound(to: Float.self),
-                              let ptrR = abl[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
-                        let frames = Int(frameCount)
-                        lockRef.lock()
-                        let paused = self?.isPausedFlag ?? true
-                        lockRef.unlock()
-                        if paused {
-                            memset(ptrL, 0, frames * MemoryLayout<Float>.size)
-                            memset(ptrR, 0, frames * MemoryLayout<Float>.size)
-                            return noErr
-                        }
-                        let read = ringRef.read(left: ptrL, right: ptrR, frames: frames)
-                        if read < frames {
-                            memset(ptrL.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
-                            memset(ptrR.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
-                        }
-                        if read > 0 {
-                            dspRef.process(buffers: [ptrL, ptrR], frameCount: read)
-                        }
+            } else if startDirectHalOutput(deviceID: selectedDeviceID, targetRate: baseRate, wantedRingFrames: wantedRingFrames) {
+                directHalActive = true
+            }
+        } else if halUsingDirectOutput {
+            teardownHalOutput()
+        }
+
+        if !directHalActive {
+            let currentAUDevice = engine.outputNode.audioUnit.map { CoreAudioDevices.audioUnitCurrentDevice($0) } ?? 0
+            let deviceChanged = (activeEngineDeviceID != selectedDeviceID) || (selectedDeviceID != 0 && currentAUDevice != 0 && currentAUDevice != selectedDeviceID)
+            let needFreshEngine = rateSwitched || deviceChanged || activeEngineDeviceID == 0
+            let hwFormatBefore = engine.outputNode.outputFormat(forBus: 0)
+            let outRate: Double
+            if actualDevRate > 0 && (needFreshEngine || usingCustomDevice) {
+                outRate = actualDevRate
+            } else if hwFormatBefore.sampleRate > 0 && !rateSwitched && !usingCustomDevice {
+                outRate = hwFormatBefore.sampleRate
+            } else if actualDevRate > 0 {
+                outRate = actualDevRate
+            } else if hwFormatBefore.sampleRate > 0 {
+                outRate = hwFormatBefore.sampleRate
+            } else {
+                outRate = 48000
+            }
+
+            let avRingFrames = max(65536, Int(outRate * Double(activeConfig.crossfadeSeconds + 2)), Int(outRate * Double(max(50, activeConfig.bufferMs)) / 1000.0 * 10.0))
+            let needRebuild = sourceNode == nil || needFreshEngine || abs(outRate - engineSampleRate) > 1.0 || !engine.isRunning
+
+            if needRebuild {
+                if needFreshEngine {
+                    teardownAVAudioEngine()
+                } else {
+                    engine.stop()
+                    if let existing = sourceNode {
+                        engine.detach(existing)
+                        sourceNode = nil
+                    }
+                }
+
+                if selectedDeviceID != 0, let audioUnit = engine.outputNode.audioUnit {
+                    let boundID = CoreAudioDevices.audioUnitCurrentDevice(audioUnit)
+                    if usingCustomDevice || (boundID != selectedDeviceID) {
+                        var devID = selectedDeviceID
+                        AudioUnitSetProperty(
+                            audioUnit,
+                            kAudioOutputUnitProperty_CurrentDevice,
+                            kAudioUnitScope_Global,
+                            0,
+                            &devID,
+                            UInt32(MemoryLayout<AudioDeviceID>.size)
+                        )
+                    }
+                }
+                activeEngineDeviceID = selectedDeviceID
+
+                // Re-read hardware output format after clean engine reset / device assignment
+                let hwFormat = engine.outputNode.outputFormat(forBus: 0)
+                let finalRate: Double
+                if actualDevRate > 0 && (rateSwitched || hwFormat.sampleRate <= 0 || abs(hwFormat.sampleRate - actualDevRate) > 1.0) {
+                    finalRate = actualDevRate
+                } else if hwFormat.sampleRate > 0 {
+                    finalRate = hwFormat.sampleRate
+                } else {
+                    finalRate = outRate
+                }
+                engineSampleRate = finalRate
+                ring.resize(capacityFrames: avRingFrames)
+                dsp.configureStream(sampleRate: finalRate, channels: 2)
+                syncDsp()
+
+                guard let renderFormat = AVAudioFormat(standardFormatWithSampleRate: finalRate, channels: 2) else { return }
+                let ringRef = self.ring
+                let dspRef = self.dsp
+                let lockRef = self.stateLock
+
+                let node = AVAudioSourceNode(format: renderFormat) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
+                    let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
+                    guard abl.count >= 2,
+                          let ptrL = abl[0].mData?.assumingMemoryBound(to: Float.self),
+                          let ptrR = abl[1].mData?.assumingMemoryBound(to: Float.self) else {
                         return noErr
                     }
-                    sourceNode = node
-                    engine.attach(node)
+                    let frames = Int(frameCount)
+                    lockRef.lock()
+                    let paused = self?.isPausedFlag ?? true
+                    lockRef.unlock()
+                    if paused {
+                        memset(ptrL, 0, frames * MemoryLayout<Float>.size)
+                        memset(ptrR, 0, frames * MemoryLayout<Float>.size)
+                        return noErr
+                    }
+
+                    let read = ringRef.read(left: ptrL, right: ptrR, frames: frames)
+                    if read < frames {
+                        memset(ptrL.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
+                        memset(ptrR.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
+                    }
+                    if read > 0 {
+                        dspRef.process(buffers: [ptrL, ptrR], frameCount: read)
+                    }
+                    return noErr
+                }
+                sourceNode = node
+                engine.attach(node)
+                // When bit-perfect falls back to AVAudioEngine and formats match 1:1, bypass mainMixerNode directly to outputNode
+                let canBypassMixer = activeConfig.bitPerfect
+                    && hwFormat.channelCount == 2
+                    && abs(hwFormat.sampleRate - finalRate) <= 1.0
+                if canBypassMixer {
+                    engine.connect(node, to: engine.outputNode, format: renderFormat)
+                } else {
                     engine.connect(node, to: engine.mainMixerNode, format: renderFormat)
                     engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
                     engine.mainMixerNode.outputVolume = 1.0
-                    engine.prepare()
-                    do {
-                        try engine.start()
-                    } catch {
-                        errorMessage = "오디오 엔진을 시작하지 못했습니다: \(error.localizedDescription)"
+                }
+                engine.prepare()
+            }
+
+            if !engine.isRunning {
+                do {
+                    try engine.start()
+                } catch {
+                    // Retry once with a clean AVAudioEngine if the previous graph became stale
+                    teardownAVAudioEngine()
+                    let fallbackRate = max(44100.0, engine.outputNode.outputFormat(forBus: 0).sampleRate)
+                    engineSampleRate = fallbackRate
+                    dsp.configureStream(sampleRate: fallbackRate, channels: 2)
+                    syncDsp()
+                    if let renderFormat = AVAudioFormat(standardFormatWithSampleRate: fallbackRate, channels: 2) {
+                        let ringRef = self.ring
+                        let dspRef = self.dsp
+                        let lockRef = self.stateLock
+                        let node = AVAudioSourceNode(format: renderFormat) { [weak self] _, _, frameCount, audioBufferList -> OSStatus in
+                            let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
+                            guard abl.count >= 2,
+                                  let ptrL = abl[0].mData?.assumingMemoryBound(to: Float.self),
+                                  let ptrR = abl[1].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
+                            let frames = Int(frameCount)
+                            lockRef.lock()
+                            let paused = self?.isPausedFlag ?? true
+                            lockRef.unlock()
+                            if paused {
+                                memset(ptrL, 0, frames * MemoryLayout<Float>.size)
+                                memset(ptrR, 0, frames * MemoryLayout<Float>.size)
+                                return noErr
+                            }
+                            let read = ringRef.read(left: ptrL, right: ptrR, frames: frames)
+                            if read < frames {
+                                memset(ptrL.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
+                                memset(ptrR.advanced(by: read), 0, (frames - read) * MemoryLayout<Float>.size)
+                            }
+                            if read > 0 {
+                                dspRef.process(buffers: [ptrL, ptrR], frameCount: read)
+                            }
+                            return noErr
+                        }
+                        sourceNode = node
+                        engine.attach(node)
+                        engine.connect(node, to: engine.mainMixerNode, format: renderFormat)
+                        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
+                        engine.mainMixerNode.outputVolume = 1.0
+                        engine.prepare()
+                        do {
+                            try engine.start()
+                        } catch {
+                            errorMessage = "오디오 엔진을 시작하지 못했습니다: \(error.localizedDescription)"
+                        }
                     }
                 }
             }
@@ -1400,6 +2050,9 @@ final class AudioPlayer: ObservableObject {
         let inRate = track.sampleRate > 0 ? track.sampleRate : Int(engineSampleRate.rounded())
         let outRateInt = Int(engineSampleRate.rounded())
         let useSox = dsdConverted || (!activeConfig.bitPerfect && activeConfig.soxEnabled && inRate != outRateInt)
+        let physDesc = CoreAudioDevices.currentPhysicalFormat(deviceID: selectedDeviceID)
+            .map(CoreAudioDevices.describePhysicalFormat) ?? ""
+        let hogActive = activeConfig.exclusiveHogMode && (hoggedDeviceID == selectedDeviceID || CoreAudioDevices.isHoggedBySelf(deviceID: selectedDeviceID))
 
         signalInfo = SignalInfo(
             inputRate: inRate,
@@ -1409,7 +2062,9 @@ final class AudioPlayer: ObservableObject {
             channels: max(1, track.channels),
             deviceName: devName,
             bitPerfect: false,
-            exclusiveHog: hoggedDeviceID == selectedDeviceID && activeConfig.exclusiveHogMode,
+            exclusiveHog: hogActive,
+            directHal: directHalActive,
+            physicalFormatSummary: physDesc,
             soxUsed: useSox,
             dsdConverted: dsdConverted
         )
@@ -1437,11 +2092,19 @@ final class AudioPlayer: ObservableObject {
                     let rate = Int(srcFormat.sampleRate.rounded())
                     let hw = self.activeEngineDeviceID == 0 ? 0 : CoreAudioDevices.sampleRate(deviceID: self.activeEngineDeviceID)
                     if self.signalInfo?.dsdConverted == false { self.signalInfo?.inputRate = rate }
-                    self.pcmMatches = Self.matchesPCM(source: rate, engine: Int(targetRate),
+                    if self.activeEngineDeviceID != 0 {
+                        if let phys = CoreAudioDevices.currentPhysicalFormat(deviceID: self.activeEngineDeviceID) {
+                            self.signalInfo?.physicalFormatSummary = CoreAudioDevices.describePhysicalFormat(phys)
+                        }
+                        self.signalInfo?.exclusiveHog = self.activeConfig.exclusiveHogMode
+                            && CoreAudioDevices.isHoggedBySelf(deviceID: self.activeEngineDeviceID)
+                    }
+                    self.signalInfo?.directHal = self.halUsingDirectOutput
+                    self.pcmMatches = Self.matchesPCM(source: rate, engine: Int(targetRate.rounded()),
                         hardware: hw, channels: Int(srcFormat.channelCount), converted: self.currentTrack?.isDsd != false)
                     self.syncVolumeStatus()
                     if cfg.bitPerfect && !self.pcmMatches {
-                        self.errorMessage = "원본과 출력 형식이 달라 비트퍼펙트 재생을 보장할 수 없습니다."
+                        self.errorMessage = "출력 장치가 \(SignalInfo.formatRate(rate))를 지원하지 않아 비트퍼펙트 재생을 보장할 수 없습니다. (현재 장치: \(SignalInfo.formatRate(hw)))"
                     }
                 }
 
@@ -1721,6 +2384,13 @@ final class AudioPlayer: ObservableObject {
                 return
             }
             let bitPerfect = self.activeConfig.bitPerfect
+            // In Bit-Perfect mode, skip gapless join if the next track needs a higher DAC physical bit depth
+            if bitPerfect, self.activeEngineDeviceID != 0,
+               let curPhys = CoreAudioDevices.currentPhysicalFormat(deviceID: self.activeEngineDeviceID),
+               next.bitDepth > Int(curPhys.mBitsPerChannel) {
+                self.markReachedEOF(generation: gen)
+                return
+            }
             let fade = bitPerfect ? 0 : Int(rate) * min(8, max(0, self.activeConfig.crossfadeSeconds))
             let cushion = max(Int(rate) * 2, 16384)
             self.decodeQueue.async {

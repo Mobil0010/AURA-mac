@@ -1,0 +1,9 @@
+# macOS build outputs & local artifacts
+build/
+dist/
+.DS_Store
+*.log
+*.tmp
+*.dmg
+*.icns
+.local/

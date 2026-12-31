@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AURA for macOS — 64-bit 하이레졸루션 오디오 플레이어</title>
+  <meta name="description" content="macOS를 위한 네이티브 64-bit DSP 하이레졸루션 오디오 플레이어. libsoxr VHQ 리샘플링, 20밴드 파라메트릭 EQ, AutoEQ, 비트퍼펙트·DSD, Apple Music·Spotify DSP 패스스루, 실시간 노래방 가사까지.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AURA for macOS — 64-bit 하이레졸루션 오디오 플레이어">
+  <meta property="og:description" content="Apple Liquid Glass 디자인과 64-bit 오디오필 DSP 엔진이 결합된 macOS 네이티브 음악 플레이어.">
+  <meta property="og:image" content="assets/icon-512.png">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/icon-512.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Ambient AURA Mint-Green Glow Backdrop -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+  </div>
+
+  <!-- Top Liquid Glass Navigation -->
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="#top" class="brand">
+        <img src="assets/icon-512.png" alt="AURA 앱 아이콘" class="brand-icon" width="32" height="32">
+        <span class="brand-name">AURA</span>
+        <span class="brand-tag">for macOS</span>
+      </a>
+
+      <nav class="nav-links" aria-label="주요 메뉴">
+        <a href="#features">주요 기능</a>
+        <a href="#signal-path">오디오 엔진</a>
+        <a href="#download">다운로드</a>
+        <a href="#install">설치 안내</a>
+        <a href="#changelog">릴리스 노트</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="themeToggle" class="icon-btn" type="button" aria-label="다크/라이트 테마 전환" title="테마 전환">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <a class="btn btn-glass btn-sm" href="https://github.com/Mobil0010/AURA-mac" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.11.79-.25.79-.56v-2.16c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <a id="navDownloadBtn" class="btn btn-primary btn-sm" href="#download">다운로드</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <div class="pill-badge">
+            <span class="pulse-dot"></span>
+            <span id="heroVersionBadge">v0.1.0 · Apple Silicon &amp; Intel Universal</span>
+          </div>
+
+          <h1 class="hero-title">
+            원음의 결을 그대로,<br>
+            <span class="accent-gradient">64-bit 오디오필</span> macOS 플레이어
+          </h1>
+
+          <p class="hero-subtitle">
+            Apple Liquid Glass 네이티브 인터페이스에 64-bit 부동소수점 DSP, libsoxr VHQ 리샘플링,
+            비트퍼펙트 · DSD 재생, Apple Music · Spotify 실시간 오디오 패스스루와 노래방 스타일 가사를 담았습니다.
+          </p>
+
+          <div class="hero-cta">
+            <a id="heroDownloadBtn" class="btn btn-primary btn-lg" href="https://github.com/Mobil0010/AURA-mac/releases/latest">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span id="heroDownloadLabel">macOS용 DMG 다운로드</span>
+            </a>
+            <a class="btn btn-glass btn-lg" href="#features">기능 살펴보기</a>
+          </div>
+
+          <div class="hero-meta">
+            <span>macOS 14.0 Sonoma 이상</span>
+            <span class="dot">·</span>
+            <span id="heroFileSize">약 5.2 MB (.dmg)</span>
+            <span class="dot">·</span>
+            <span>무료 · 오픈소스</span>
+          </div>
+        </div>
+
+        <!-- Interactive macOS Liquid Glass Window Preview -->
+        <div class="hero-preview">
+          <div class="mac-window glass-panel">
+            <div class="mac-titlebar">
+              <div class="traffic-lights" aria-hidden="true">
+                <span class="tl red"></span>
+                <span class="tl yellow"></span>
+                <span class="tl green"></span>
+              </div>
+              <div class="preview-tabs" role="tablist" aria-label="미리보기 화면 전환">
+                <button class="preview-tab active" data-tab="library" role="tab" aria-selected="true">라이브러리</button>
+                <button class="preview-tab" data-tab="eq" role="tab" aria-selected="false">64-bit EQ</button>
+                <button class="preview-tab" data-tab="lyrics" role="tab" aria-selected="false">실시간 가사</button>
+                <button class="preview-tab" data-tab="external" role="tab" aria-selected="false">외부 앱 DSP</button>
+              </div>
+              <div class="mac-search-pill">곡 · 아티스트 · 폴더 검색</div>
+            </div>
+
+            <div class="mac-body">
+              <!-- Sidebar -->
+              <aside class="mac-sidebar" aria-hidden="true">
+                <div class="sb-section">감상</div>
+                <div class="sb-item" data-sb="home"><span class="sb-ic">⌂</span>홈</div>
+                <div class="sb-item"><span class="sb-ic">☰</span>재생 대기열 (12)</div>
+
+                <div class="sb-section">라이브러리</div>
+                <div class="sb-item"><span class="sb-ic">♪</span>모든 곡 (18,372)</div>
+                <div class="sb-item"><span class="sb-ic">▤</span>앨범</div>
+                <div class="sb-item"><span class="sb-ic">◎</span>아티스트</div>
+                <div class="sb-item active" data-sb="library"><span class="sb-ic">◫</span>폴더</div>
+
+                <div class="sb-section">연동 · 네트워크</div>
+                <div class="sb-item" data-sb="external"><span class="sb-ic">✦</span>외부 앱 오디오 <em class="sb-live">LIVE</em></div>
+                <div class="sb-item"><span class="sb-ic">◉</span>캐스트 · 리모컨</div>
+
+                <div class="sb-section">오디오 · 음향</div>
+                <div class="sb-item" data-sb="eq"><span class="sb-ic">⫯</span>이퀄라이저</div>
+                <div class="sb-item"><span class="sb-ic">∿</span>SoX Resampler</div>
+                <div class="sb-item"><span class="sb-ic">◈</span>오디오 출력</div>
+              </aside>
+
+              <!-- Detail Canvas -->
+              <div class="mac-detail">
+                <!-- Tab 1: Library -->
+                <div class="preview-pane active" data-pane="library">
+                  <div class="pane-head">
+                    <div>
+                      <div class="pane-crumb">전체 폴더 &rsaquo; <span class="accent-text">Hi-Res Archive</span></div>
+                      <h3 class="pane-title">Hi-Res Archive</h3>
+                      <div class="pane-sub">하위 폴더 43개 · 전체 10,423곡</div>
+                    </div>
+                    <div class="pane-btns">
+                      <span class="mini-btn">ReplayGain 분석</span>
+                      <span class="mini-btn primary">▶ 전체 재생</span>
+                    </div>
+                  </div>
+                  <div class="mock-card">
+                    <div class="mock-row playing">
+                      <div class="mock-art art-1"></div>
+                      <div class="mock-info">
+                        <div class="mock-name">01. Midnight Aurora (2026 Remaster)</div>
+                        <div class="mock-meta">AURA Acoustic Session · Studio Master</div>
+                      </div>
+                      <span class="hires-badge">FLAC · 96kHz/24bit</span>
+                      <span class="mock-time">4:32</span>
+                    </div>
+                    <div class="mock-row">
+                      <div class="mock-art art-2"></div>
+                      <div class="mock-info">
+                        <div class="mock-name">02. Velvet Horizon</div>
+                        <div class="mock-meta">Kenshi Studio Works · Native DSD</div>
+                      </div>
+                      <span class="hires-badge">DSD64 · 2.8MHz</span>
+                      <span class="mock-time">5:08</span>
+                    </div>
+                    <div class="mock-row">
+                      <div class="mock-art art-3"></div>
+                      <div class="mock-info">
+                        <div class="mock-name">03. Quiet Rain in Tokyo</div>
+                        <div class="mock-meta">Minami Quartet · Live at Blue Note</div>
+                      </div>
+                      <span class="hires-badge">ALAC · 48kHz/24bit</span>
+                      <span class="mock-time">4:19</span>
+                    </div>
+                    <div class="mock-row">
+                      <div class="mock-art art-4"></div>
+                      <div class="mock-info">
+                        <div class="mock-name">04. Glass Reflections</div>
+                        <div class="mock-meta">Nocturne Ensemble · Master Tape</div>
+                      </div>
+                      <span class="hires-badge">WAV · 192kHz/24bit</span>
+                      <span class="mock-time">3:54</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Tab 2: 64-bit EQ -->
+                <div class="preview-pane" data-pane="eq">
+                  <div class="pane-head">
+                    <div>
+                      <h3 class="pane-title">이퀄라이저</h3>
+                      <div class="pane-sub">64-bit Biquad · 자동 헤드룸 프리앰프 보정 (-4.2 dB)</div>
+                    </div>
+                    <div class="pane-btns">
+                      <span class="mini-btn">AutoEQ 검색</span>
+                      <span class="mini-btn primary">파라메트릭 ON</span>
+                    </div>
+                  </div>
+                  <div class="mock-card eq-card">
+                    <div class="eq-canvas-wrap">
+                      <canvas id="eqPreviewCanvas" width="520" height="145" aria-label="주파수 응답 곡선"></canvas>
+                    </div>
+                    <div class="eq-presets">
+                      <button type="button" class="eq-chip active" data-eq="harman">Harman Target</button>
+                      <button type="button" class="eq-chip" data-eq="warm">따뜻한 저역</button>
+                      <button type="button" class="eq-chip" data-eq="vocal">보컬 선명</button>
+                      <button type="button" class="eq-chip" data-eq="flat">평탄 (0 dB)</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Tab 3: Smooth Lyrics -->
+                <div class="preview-pane" data-pane="lyrics">
+                  <div class="lyrics-stage">
+                    <div class="lyrics-source-pill">로컬 LRC · Midnight Aurora.lrc</div>
+                    <div class="lyric-line past">고요한 새벽 공기를 가르며 흐르는 선율</div>
+                    <div class="lyric-line active">
+                      <span class="karaoke-base">선명하게 번져가는 64비트 어쿠스틱의 울림</span>
+                      <span class="karaoke-fill" aria-hidden="true">선명하게 번져가는 64비트 어쿠스틱의 울림</span>
+                    </div>
+                    <div class="lyric-line next">작은 숨소리까지 놓치지 않고 귀끝에 닿아</div>
+                    <div class="lyric-line far">밤하늘의 민트빛 오로라처럼 펼쳐지네</div>
+                  </div>
+                </div>
+
+                <!-- Tab 4: External App DSP -->
+                <div class="preview-pane" data-pane="external">
+                  <div class="pane-head">
+                    <div>
+                      <h3 class="pane-title">외부 앱 오디오 (DSP 패스스루)</h3>
+                      <div class="pane-sub">macOS 14.2+ 공식 CoreAudio Process Tap · 별도 드라이버 불필요</div>
+                    </div>
+                    <div class="pane-btns">
+                      <span class="mini-btn primary">LIVE DSP</span>
+                    </div>
+                  </div>
+                  <div class="mock-card ext-card">
+                    <div class="ext-flow">
+                      <div class="ext-node">
+                        <span class="ext-k">입력 앱</span>
+                        <strong>Spotify / Apple Music</strong>
+                      </div>
+                      <span class="ext-arrow">→</span>
+                      <div class="ext-node accent">
+                        <span class="ext-k">실시간 처리</span>
+                        <strong>AURA 64-bit DSP</strong>
+                      </div>
+                      <span class="ext-arrow">→</span>
+                      <div class="ext-node">
+                        <span class="ext-k">출력 하드웨어</span>
+                        <strong id="previewExtOutRate">외장 헤드폰 · 44.1 kHz</strong>
+                      </div>
+                    </div>
+                    <div class="ext-rates">
+                      <span class="ext-rate-label">외부 앱 출력 샘플레이트</span>
+                      <div class="rate-seg" id="previewRateSeg">
+                        <button type="button" class="rate-btn" data-rate="장치 설정 유지">장치 유지</button>
+                        <button type="button" class="rate-btn active" data-rate="44.1 kHz">44.1 kHz</button>
+                        <button type="button" class="rate-btn" data-rate="48 kHz">48 kHz</button>
+                        <button type="button" class="rate-btn" data-rate="96 kHz">96 kHz</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Floating Liquid Glass Bottom Player Bar -->
+                <div class="mock-dock">
+                  <div class="dock-left">
+                    <div class="mock-art art-1 sm"></div>
+                    <div class="dock-meta">
+                      <div class="dock-title">Midnight Aurora</div>
+                      <div class="dock-artist">AURA Acoustic Session</div>
+                      <div class="dock-badge">32 bit float / 44.1 kHz → 96 kHz · SoX</div>
+                    </div>
+                  </div>
+                  <div class="dock-center">
+                    <div class="dock-controls" aria-hidden="true">
+                      <span class="dc-sm">⇄</span>
+                      <span class="dc-sm">⏮</span>
+                      <span class="dc-play">❚❚</span>
+                      <span class="dc-sm">⏭</span>
+                      <span class="dc-sm">↻</span>
+                    </div>
+                    <div class="dock-seek">
+                      <span>1:24</span>
+                      <div class="seek-track"><div class="seek-fill"></div></div>
+                      <span>4:32</span>
+                    </div>
+                  </div>
+                  <div class="dock-right" aria-hidden="true">
+                    <span class="dc-sm">◷</span>
+                    <span class="dc-sm">❝</span>
+                    <div class="vol-track"><div class="vol-fill"></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features Bento Grid -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">FEATURES</span>
+          <h2>음악 감상에 필요한 모든 것을 네이티브 속도로</h2>
+          <p>모바일 AURA의 오디오필 음향 철학을 macOS CoreAudio와 SwiftUI로 처음부터 네이티브 구현했습니다.</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-wide glass-card">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            </div>
+            <h3>64-bit DSP &amp; libsoxr VHQ 리샘플러</h3>
+            <p>
+              내부 64-bit 부동소수점 정밀도로 20밴드 파라메트릭 EQ와 7밴드 그래픽 EQ를 처리합니다.
+              AutoEQ 온라인 헤드폰 검색, EqualizerAPO 가져오기 · 내보내기, 자동 프리앰프 헤드룸 보정(EQ 꺼짐 시 자동 우회),
+              다이내믹 베이스, 크로스피드, 소프트 리미터, TPDF · 노이즈 셰이핑 디더링까지 모두 담았습니다.
+            </p>
+            <div class="tag-row">
+              <span>libsoxr 64-bit VHQ</span>
+              <span>AutoEQ 검색</span>
+              <span>EqualizerAPO</span>
+              <span>실시간 클리핑 미터</span>
+            </div>
+          </article>
+
+          <article class="bento-card glass-card">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-7 4 14 3-10 2 3h6"/></svg>
+            </div>
+            <h3>비트퍼펙트 · 네이티브 DSD</h3>
+            <p>
+              FLAC, ALAC, WAV, AIFF, MP3, M4A는 물론 DSD(<code>.dsf/.dff</code>)와 갭리스 재생까지 지원합니다.
+              출력 DAC 자동 샘플레이트 일치, CoreAudio 독점(Hog) 모드, 실시간 오디오 신호 경로 확인을 제공합니다.
+            </p>
+          </article>
+
+          <article class="bento-card glass-card">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+            </div>
+            <h3>Apple Music · Spotify 통합 DSP</h3>
+            <p>
+              macOS 14.2+ 공식 CoreAudio Process Tap으로 BlackHole 같은 가상 드라이버 없이
+              외부 스트리밍 앱 소리에 AURA EQ와 음향 효과를 입힙니다. 출력 샘플레이트(44.1 / 48 / 96 kHz 등)도 직접 고를 수 있습니다.
+            </p>
+          </article>
+
+          <article class="bento-card glass-card">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <h3>60fps 실시간 가사 &amp; 폴더 LRC</h3>
+            <p>
+              폴더 안의 <code>.lrc</code> 파일(UTF-8, UTF-16, EUC-KR, Shift-JIS)을 자동으로 찾아
+              부드러운 노래방 스타일 60fps 가사로 띄워 줍니다. LRCLIB 온라인 가사 검색과 싱크 오프셋 조절도 지원합니다.
+            </p>
+          </article>
+
+          <article class="bento-card glass-card">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+            </div>
+            <h3>대규모 라이브러리 쾌적 탐색</h3>
+            <p>
+              수만 곡 규모의 음악 폴더도 빠르게 인덱싱하고, 하위 폴더 · 앨범 · 아티스트의 격자/목록 보기,
+              스크롤 위치 유지, 마우스 뒤로/앞으로 탐색, 전역 글자 크기 5단계 조절, 창 크기/위치 기억을 지원합니다.
+            </p>
+          </article>
+
+          <article class="bento-card bento-wide glass-card">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+            </div>
+            <h3>Wi-Fi 브라우저 리모컨 · DLNA 캐스트 · 자동 업데이트</h3>
+            <p>
+              같은 Wi-Fi의 스마트폰에서 QR 코드만 찍으면 AURA 로컬 재생은 물론 연동된 Spotify · Apple Music까지
+              아트워크와 함께 원격 제어할 수 있습니다. UPnP/DLNA 네트워크 스피커 전송과 GitHub 새 릴리스 자동 업데이트 알림도 내장되어 있습니다.
+            </p>
+            <div class="tag-row">
+              <span>QR 모바일 리모컨</span>
+              <span>UPnP / DLNA 캐스트</span>
+              <span>ReplayGain (EBU R128)</span>
+              <span>GitHub 자동 업데이트</span>
+            </div>
+          </article>
+
+          <article class="bento-card glass-card">
+            <div class="card-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            </div>
+            <h3>감상 도구 · 청취 통계 · 백업</h3>
+            <p>
+              5초 페이드 아웃 취침 타이머, A–B 구간 반복, 재생 위치 북마크,
+              오늘 · 주간 · 월간 청취 통계를 기본 제공합니다. 모든 EQ · 플레이리스트 · 설정은 JSON으로 원클릭 백업 · 복원할 수 있습니다.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Audio Signal Path Section -->
+    <section id="signal-path" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">AUDIO ENGINE</span>
+          <h2>투명하게 확인하는 오디오 신호 경로</h2>
+          <p>음원이 디코딩되어 DAC로 나가기까지의 모든 처리 단계를 손실 없이 설계하고 실시간으로 검증할 수 있습니다.</p>
+        </div>
+
+        <div class="signal-panel glass-panel">
+          <div class="signal-modes" role="tablist" aria-label="신호 경로 모드 선택">
+            <button type="button" class="signal-mode active" data-mode="dsp">64-bit DSP + SoX 리샘플링</button>
+            <button type="button" class="signal-mode" data-mode="bitperfect">비트퍼펙트 직접 통과</button>
+            <button type="button" class="signal-mode" data-mode="external">외부 앱 오디오 패스스루</button>
+          </div>
+
+          <div id="signalSteps" class="signal-steps">
+            <div class="sig-step">
+              <span class="sig-stage">STAGE 01</span>
+              <div class="sig-title">무손실 디코딩</div>
+              <div class="sig-desc">FLAC / ALAC / WAV / DSD(.dsf·.dff)를 64-bit 정밀도 버퍼로 디코딩합니다.</div>
+            </div>
+            <div class="sig-step">
+              <span class="sig-stage">STAGE 02</span>
+              <div class="sig-title">ReplayGain · 프리앰프</div>
+              <div class="sig-desc">EBU R128 음량 평준화와 EQ 최대 증폭 +1 dB 자동 헤드룸 보정을 적용합니다.</div>
+            </div>
+            <div class="sig-step">
+              <span class="sig-stage">STAGE 03</span>
+              <div class="sig-title">64-bit Biquad DSP</div>
+              <div class="sig-desc">20밴드 파라메트릭·7밴드 EQ, 다이내믹 베이스, 크로스피드, 밸런스를 처리합니다.</div>
+            </div>
+            <div class="sig-step">
+              <span class="sig-stage">STAGE 04</span>
+              <div class="sig-title">libsoxr VHQ &amp; 리미터</div>
+              <div class="sig-desc">64-bit 위상·컷오프 제어 리샘플링, 소프트 리미터, TPDF/셰이핑 디더링을 수행합니다.</div>
+            </div>
+            <div class="sig-step">
+              <span class="sig-stage">STAGE 05</span>
+              <div class="sig-title">CoreAudio DAC 출력</div>
+              <div class="sig-desc">선택한 오디오 장치의 하드웨어 샘플레이트를 일치시켜 깨끗하게 출력합니다.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download & Requirements Section -->
+    <section id="download" class="section">
+      <div class="container">
+        <div class="download-card glass-panel">
+          <div class="download-main">
+            <div class="download-title-row">
+              <img src="assets/icon-512.png" alt="AURA 아이콘" width="60" height="60" class="download-icon">
+              <div>
+                <span class="eyebrow">DOWNLOAD</span>
+                <h2>AURA for macOS <span id="dlVersionText">v0.1.0</span></h2>
+                <p id="dlReleaseMeta" class="dl-meta">Apple Silicon (M1–M4) &amp; Intel (x86_64) 유니버설 바이너리</p>
+              </div>
+            </div>
+
+            <div class="download-actions">
+              <a id="primaryDownloadBtn" class="btn btn-primary btn-lg" href="https://github.com/Mobil0010/AURA-mac/releases/latest">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span id="primaryDownloadLabel">AURA-macOS-0.1.0.dmg 다운로드</span>
+              </a>
+              <a id="releasesPageLink" class="btn btn-glass btn-lg" href="https://github.com/Mobil0010/AURA-mac/releases" target="_blank" rel="noopener noreferrer">
+                모든 릴리스 보기
+              </a>
+            </div>
+
+            <div class="checksum-box">
+              <span class="checksum-label">SHA-256</span>
+              <code id="sha256Value" class="checksum-code">52fed9537314709a90125cbe69210c5f5565b0611b697c26e60f64116c248ddd</code>
+              <button id="copyShaBtn" class="copy-btn" type="button">복사</button>
+            </div>
+          </div>
+
+          <div class="req-grid">
+            <div class="req-item">
+              <span class="req-k">지원 OS</span>
+              <strong>macOS 14.0 Sonoma 이상</strong>
+              <span class="req-sub">Liquid Glass는 macOS 26+ 네이티브 적용</span>
+            </div>
+            <div class="req-item">
+              <span class="req-k">아키텍처</span>
+              <strong>Universal (arm64 + x86_64)</strong>
+              <span class="req-sub">Apple Silicon &amp; Intel Mac 모두 지원</span>
+            </div>
+            <div class="req-item">
+              <span class="req-k">외부 앱 오디오</span>
+              <strong>macOS 14.2 이상</strong>
+              <span class="req-sub">CoreAudio Process Tap 사용</span>
+            </div>
+            <div class="req-item">
+              <span class="req-k">지원 포맷</span>
+              <strong>FLAC · DSD · ALAC · WAV 등</strong>
+              <span class="req-sub">MP3, M4A, AIFF, AAC, OPUS, OGG, DSF, DFF</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Install & Gatekeeper Guide -->
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">INSTALLATION</span>
+          <h2>30초 만에 설치하고 바로 감상하세요</h2>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card glass-card">
+            <span class="step-num">01</span>
+            <h3>DMG 이미지 다운로드</h3>
+            <p>위 버튼으로 최신 <code>AURA-macOS.dmg</code> 파일을 내려받고 더블클릭해 마운트합니다.</p>
+          </div>
+          <div class="step-card glass-card">
+            <span class="step-num">02</span>
+            <h3>응용 프로그램으로 드래그</h3>
+            <p>열린 창에서 <strong>AURA.app</strong>을 <strong>Applications</strong> 폴더로 끌어다 놓으면 설치가 끝납니다.</p>
+          </div>
+          <div class="step-card glass-card">
+            <span class="step-num">03</span>
+            <h3>첫 실행 보안 확인</h3>
+            <p>
+              오픈소스 배포 앱이므로 첫 실행 시 macOS 보안 경고가 뜨면
+              <strong>시스템 설정 → 개인정보 보호 및 보안 → 확인 없이 열기</strong>를 눌러 실행해 주세요.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Release Notes -->
+    <section id="changelog" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow">RELEASE NOTES</span>
+          <h2>최신 변경 사항</h2>
+        </div>
+
+        <div class="changelog-card glass-card">
+          <div class="changelog-head">
+            <div>
+              <h3 id="changelogTitle">AURA for macOS v0.1.0</h3>
+              <span id="changelogDate" class="changelog-date">최신 릴리스</span>
+            </div>
+            <a id="changelogGithubLink" class="btn btn-glass btn-sm" href="https://github.com/Mobil0010/AURA-mac/releases" target="_blank" rel="noopener noreferrer">GitHub에서 보기</a>
+          </div>
+          <div id="changelogBody" class="changelog-body">
+            <ul>
+              <li>64-bit DSP 엔진(20밴드 파라메트릭 · 7밴드 그래픽 EQ, AutoEQ, EqualizerAPO, 소프트 리미터, 디더링) 및 네이티브 <code>libsoxr</code> VHQ 리샘플링</li>
+              <li>EQ 꺼짐 시 수동·자동 프리앰프 자동 우회(0.0 dB) 및 실시간 클리핑·피크 미터</li>
+              <li>Apple Music · Spotify 외부 앱 오디오 실시간 DSP 패스스루, 통합 제어 및 출력 샘플레이트 직접 선택</li>
+              <li>폴더 내 <code>.lrc</code> 자동 인식(UTF-8/UTF-16/EUC-KR/Shift-JIS 다중 인코딩) 및 60fps 노래방 스타일 실시간 가사</li>
+              <li>Apple Liquid Glass + AURA 민트-그린 테마(다크/라이트 완벽 대응), 전역 글자 크기 5단계, 마우스 뒤로/앞으로 계층 탐색, 메모리·스크롤 최적화</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon-512.png" alt="" width="24" height="24" class="brand-icon">
+        <span><strong>AURA for macOS</strong> · Open Source High-Resolution Audio Player</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/Mobil0010/AURA-mac" target="_blank" rel="noopener noreferrer">macOS 저장소</a>
+        <a href="https://github.com/Mobil0010/AURA-mac/releases" target="_blank" rel="noopener noreferrer">릴리스</a>
+        <a href="https://github.com/Mobil0010/AURA-mac/issues" target="_blank" rel="noopener noreferrer">문제 제보</a>
+        <a href="https://github.com/Mobil0010/AURA" target="_blank" rel="noopener noreferrer">Android 버전</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
